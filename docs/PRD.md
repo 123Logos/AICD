@@ -1,4 +1,4 @@
-> 【范围声明】本文件为原始产品设计参考，非 Phase 1 实现依据。Phase 1 实现范围以 docs/MVP_SCOPE.md 为准；本文件中属于 MVP_SCOPE.md 冻结清单的功能，Phase 1 不实现、不排期、不建表。两者冲突时以 MVP_SCOPE.md 为准。
+> **定位说明**：本文件定义 AICD 的产品目标、用户角色、功能需求与 AI 治理规范；当前 Beta 阶段的真实交付状态以 [`PROJECT_STATUS.md`](PROJECT_STATUS.md) 为准，后续排期以 [`ROADMAP.md`](ROADMAP.md) 为准。
 
 # AI赋能职业发展和面试指导平台
 

@@ -1,4 +1,4 @@
-> 【范围声明】本文件为 API 设计参考，非 Phase 1 实现依据。Phase 1 API 实现范围以 docs/MVP_SCOPE.md 为准；本文件中属于 MVP_SCOPE.md 冻结清单的接口，Phase 1 不实现、不排期、不建表。与 docs/MVP_SCOPE.md 或 AGENTS.md 冲突时，以后两者为准；本文件不扩大 Phase 1 范围。
+> **权威职责**：本文件记录 AICD 当前真实的 REST API 契约、状态码、错误码与权限边界。文中标注为「未实现 / 设计意图」的条目尚未落地；模块整体交付状态以 [`PROJECT_STATUS.md`](PROJECT_STATUS.md) 为准。
 
 # 接口文档
 
@@ -1303,13 +1303,7 @@ ADR-013 §10 第 3c 步。链路：`app/api/v1/jobs.py::requirement_match_job` �
 `school_admin`，组织码还是他自己起的，等于没有角色边界）。建组织用
 `scripts/seed_organization.py`，见 `docs/adr/ADR-021` §3.3。
 
-**同一支纪律也管「测试用的管理员与教师账号」**：2026-11-15 起的
-`scripts/seed_cjlu.py` 建「中国计量大学」（码 `CJLU2026`）+ `cjlu_admin`（school_admin）
-+ `cjlu_teacher`（teacher），口令 bcrypt 落库、幂等可重跑、最后一律回读数据库校验；
-它存在的前提就是「这些动作没有 HTTP 入口」。**这两个账号是局域网测试用的弱口令账号**：
-老板 2026-11-15 裁定暂时保留（连同实测注册的 `role_nav_probe_23`）方便直接登录对照三种角色，
-但**公网上线前必须逐个删除或改强密码**——那一步是上线的前置条件，不是上线后的收尾清理
-（清单与口令见 `README.md`「测试账号」一节；与 `docs/PROJECT_STATUS.md` §4 那批探针账号同一笔账）。
+**同一安全纪律也适用于管理员与教师初始账号**：高权限账号（`school_admin` / `teacher`）与组织初始化仅通过本地运维脚本完成（如 `scripts/seed_organization.py`），不提供自助提权 HTTP 入口。本地/局域网演示用的测试账号与口令**严禁在公开文档中暴露，且公网部署前必须清理或强制轮换为强密码**（详见 [`PROJECT_STATUS.md`](PROJECT_STATUS.md) §3.2）。
 
 **`GET /organizations/me` 的 404 现在有两个读者**（2026-11-15 第 24 轮）：组织管理页那屏空态，
 以及学生工作台的「加入班级」横幅——`visibleToRoles` 把 `/organization` 入口对学生隐藏之后，
@@ -1322,14 +1316,14 @@ ADR-013 §10 第 3c 步。链路：`app/api/v1/jobs.py::requirement_match_job` �
 
 ### GET `/teacher/jobs/{job_id}/candidates`
 
-**（2026-11-15 更正）这一节整段作废**：`app/api/v1/teacher_tools.py` 已挂载四个端点——`GET /teacher/dashboard`（标签分布 + 岗位技能覆盖率，只读、响应不含姓名/邮箱/手机号/简历正文）、`GET /teacher/resumes`（下载清单）、`POST /teacher/resumes/batch-download`（同步 ZIP + 审计）、`POST /teacher/skills/confirm`（技能确认，`ADR-029` / `ADR-027`）。
-**本节的候选人端点仍未实现**：`GET /teacher/jobs/{job_id}/candidates` 与它的导出没有对应代码——那是「没做」，不是「不许做」（冻结清单已由 `ADR-014` 解除）。原来那句「`app/` 下 grep `teacher` 零命中」是这条端点写下来当时的实测，按时点保留在下面一行，不再代表现状。
+**（现状说明）**：`app/api/v1/teacher_tools.py` 已挂载四个端点——`GET /teacher/dashboard`（标签分布 + 岗位技能覆盖率，只读、响应不含姓名/邮箱/手机号/简历正文）、`GET /teacher/resumes`（下载清单）、`POST /teacher/resumes/batch-download`（自 `ADR-033` 起改为 **202 异步打包 + `GET /tasks/{id}` 轮询与一次性下载** + 审计）、`POST /teacher/skills/confirm`（技能确认，`ADR-029` / `ADR-027`）。
+**本节候选人端点仍未实现**：`GET /teacher/jobs/{job_id}/candidates` 与 `POST /teacher/jobs/{job_id}/candidates/export` 目前无对应实现代码。
 
 只返回学生已授权摘要；支持 `min_score`、`class_id`、`skill_id`、分页。
 
 ### POST `/teacher/jobs/{job_id}/candidates/export`
 
-**（2026-11-15 更正）**：批量下载已交付（`POST /teacher/resumes/batch-download`，`ADR-029`），「冻结清单内」那半句随 `ADR-014`（2026-11-08 全面解除）失效；**候选人导出仍未实现**。原文形态「异步导出任务 + 字段白名单」也没有落地——今天是同步 ZIP，字段范围由端点响应结构固定（不含简历正文），每次下载写 `audit_logs`。
+**（现状说明）**：批量简历导出已由 `POST /teacher/resumes/batch-download` 实现（`ADR-029` / `ADR-033`：返回 `202` 异步任务 ID，轮询完成后经 `GET /tasks/{id}/download` 下载 ZIP 并记录 `audit_logs`）；本节按岗位筛选的候选人字段白名单导出尚未实现。
 
 请求导出字段白名单；返回异步导出任务。每次导出记录审计。
 
