@@ -41,6 +41,9 @@ EXPECTED_TABLES = {
     "audit_logs",
     # B6（ADR-023）：组织邀请码。
     "organization_invitations",
+    # ADR-035：教师/学生入组审批与组织注册审批。
+    "organization_membership_applications",
+    "organization_registration_applications",
     # B9（ADR-028）：题库、测评会话、答案、画像标签。
     "assessment_questions",
     "assessment_sessions",
@@ -201,6 +204,13 @@ def _assert_schema_after_upgrade(engine: Engine) -> None:
             # B6（ADR-023）：邀请归属组织、发起人可追溯，删任一方都不该带走邀请记录。
             "fk_organization_invitations_organization",
             "fk_organization_invitations_creator",
+            # ADR-035：两张审批表的外键约束。
+            "fk_org_membership_apps_user",
+            "fk_org_membership_apps_organization",
+            "fk_org_membership_apps_reviewer",
+            "fk_org_reg_apps_applicant",
+            "fk_org_reg_apps_created_org",
+            "fk_org_reg_apps_reviewer",
             # B6 另一半（ADR-024 §2.8）：岗位的审核范围。可空（存量岗位不回溯，
             # 第 18 轮裁定 ①），但一旦指向某个组织就挡住删组织——审核记录不能
             # 指向一个已经不存在的组织。
@@ -222,6 +232,9 @@ def _assert_schema_after_upgrade(engine: Engine) -> None:
             "fk_refresh_tokens_user_id",
             "fk_job_skills_job_id",
             "fk_org_members_user",
+            # ADR-035：用户被删时其待审申请随之清理。
+            "fk_org_membership_apps_user",
+            "fk_org_reg_apps_applicant",
             # B9：答案是会话的组成部分，会话没了答案跟着走。
             "fk_assessment_answers_session",
         ):
@@ -231,6 +244,10 @@ def _assert_schema_after_upgrade(engine: Engine) -> None:
             "fk_resumes_target_job",
             "fk_audit_logs_actor",
             "fk_audit_logs_organization",
+            # ADR-035：审核人或已建组织删除时仅置空指针，保留申请记录。
+            "fk_org_membership_apps_reviewer",
+            "fk_org_reg_apps_created_org",
+            "fk_org_reg_apps_reviewer",
             # B9：标签已经写进画像，会话被清掉时只让指针落空。
             "fk_profile_tags_session",
         ):

@@ -15,14 +15,17 @@
 import { http, unwrap } from './client'
 import type {
   ApiSuccess,
+  ApplicationStatus,
   AuditLogEntry,
+  MembershipApplication,
   OrganizationMember,
   OrganizationOverview,
+  OrganizationRegistrationApplication,
   UserRole,
 } from './types'
 
-/** 管理页允许授出的角色（后端 `AssignableRole`）。`platform_admin` 不在其中。 */
-export type AssignableRole = Exclude<UserRole, 'platform_admin'>
+/** 管理页允许授出的角色（后端 `AssignableRole`）。`platform_admin` / `system_admin` 不在其中。 */
+export type AssignableRole = Exclude<UserRole, 'platform_admin' | 'system_admin'>
 
 export async function fetchMyOrganization(): Promise<OrganizationOverview> {
   const response = await http.get<ApiSuccess<OrganizationOverview>>('/organizations/me')
@@ -124,4 +127,71 @@ export async function redeemInvitation(code: string): Promise<InvitationRedeemRe
     code,
   })
   return unwrap(response)
+}
+
+/* --------------------- 组织身份申请审批（ADR-035 · 校级） --------------------- */
+
+export async function fetchMembershipApplications(
+  organizationId: string,
+  status?: ApplicationStatus,
+): Promise<MembershipApplication[]> {
+  const response = await http.get<ApiSuccess<{ items: MembershipApplication[] }>>(
+    `/organizations/${organizationId}/applications`,
+    { params: status ? { status } : undefined },
+  )
+  return unwrap(response).items
+}
+
+export async function approveMembershipApplication(
+  organizationId: string,
+  applicationId: string,
+  reviewNote?: string,
+): Promise<void> {
+  await http.post(
+    `/organizations/${organizationId}/applications/${applicationId}/approve`,
+    reviewNote?.trim() ? { review_note: reviewNote.trim() } : {},
+  )
+}
+
+export async function rejectMembershipApplication(
+  organizationId: string,
+  applicationId: string,
+  reviewNote?: string,
+): Promise<void> {
+  await http.post(
+    `/organizations/${organizationId}/applications/${applicationId}/reject`,
+    reviewNote?.trim() ? { review_note: reviewNote.trim() } : {},
+  )
+}
+
+/* --------------------- 组织注册申请审批（ADR-035 · 系统级） --------------------- */
+
+export async function fetchOrganizationRegistrations(
+  status?: ApplicationStatus,
+): Promise<OrganizationRegistrationApplication[]> {
+  const response = await http.get<ApiSuccess<{ items: OrganizationRegistrationApplication[] }>>(
+    '/system/organization-applications',
+    { params: status ? { status } : undefined },
+  )
+  return unwrap(response).items
+}
+
+export async function approveOrganizationRegistration(
+  applicationId: string,
+  reviewNote?: string,
+): Promise<void> {
+  await http.post(
+    `/system/organization-applications/${applicationId}/approve`,
+    reviewNote?.trim() ? { review_note: reviewNote.trim() } : {},
+  )
+}
+
+export async function rejectOrganizationRegistration(
+  applicationId: string,
+  reviewNote?: string,
+): Promise<void> {
+  await http.post(
+    `/system/organization-applications/${applicationId}/reject`,
+    reviewNote?.trim() ? { review_note: reviewNote.trim() } : {},
+  )
 }

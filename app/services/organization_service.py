@@ -15,9 +15,15 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 
 from app.core.permissions import UserRole
+from app.repositories.approval_repository import (
+    ApplicationStatus,
+    ApprovalRepository,
+    OrganizationMembershipApplication,
+)
 from app.repositories.audit_log_repository import (
     AuditAction,
     AuditLog,
@@ -29,7 +35,7 @@ from app.repositories.organization_repository import (
     OrganizationMember,
     OrganizationRepository,
 )
-from app.repositories.user_repository import User
+from app.repositories.user_repository import AccountStatus, User, UserRepository
 from app.services.auth_service import CurrentUserContext
 
 
@@ -58,7 +64,19 @@ class CannotChangeOwnRoleError(OrganizationError):
 
 
 class InvalidRoleAssignmentError(OrganizationError):
-    """不允许通过这个端点授出的角色（`platform_admin`）。"""
+    """不允许通过这个端点授出的角色（`platform_admin` / `system_admin`）。"""
+
+
+class ApplicationNotFoundError(OrganizationError):
+    """身份申请不存在或不属于当前组织。"""
+
+
+class ApplicationAlreadyReviewedError(OrganizationError):
+    """身份申请已经审批过，不可重复操作。"""
+
+
+class ApplicantAlreadyInOrganizationError(OrganizationError):
+    """申请人已经加入组织，不可重复添加成员关系。"""
 
 
 @dataclass(frozen=True)
@@ -73,9 +91,13 @@ class OrganizationService:
         self,
         organizations: OrganizationRepository,
         audit: AuditLogRepository,
+        approvals: ApprovalRepository | None = None,
+        users: UserRepository | None = None,
     ) -> None:
         self._organizations = organizations
         self._audit = audit
+        self._approvals = approvals
+        self._users = users
 
     # ------------------------------ 读：我的组织 ------------------------------
 
@@ -120,9 +142,9 @@ class OrganizationService:
         if target_user_id == context.user.id:
             self._deny(context, organization_id, target_user_id, "self_role_change", ip)
             raise CannotChangeOwnRoleError(target_user_id)
-        if new_role is UserRole.PLATFORM_ADMIN:
-            # 平台管理员只能由运维在库里授予，任何端点都不许把它发出去。
-            self._deny(context, organization_id, target_user_id, "grant_platform_admin", ip)
+        if new_role in (UserRole.PLATFORM_ADMIN, UserRole.SYSTEM_ADMIN):
+            # 平台管理员与系统管理员只能由系统初始化/运维授予，组织内端点一律禁止授出。
+            self._deny(context, organization_id, target_user_id, "grant_privileged_admin", ip)
             raise InvalidRoleAssignmentError(str(new_role))
         member = self._organizations.get_member_in_organization(
             organization_id=organization_id, user_id=target_user_id
@@ -168,6 +190,152 @@ class OrganizationService:
         )
         total = self._audit.count(organization_id=organization_id)
         return entries, total
+
+    # ----------------------- 组织身份申请审批（ADR-035） -----------------------
+
+    def list_membership_applications(
+        self,
+        context: CurrentUserContext,
+        organization_id: str,
+        *,
+        status: str | None = None,
+        ip: str | None = None,
+    ) -> list[tuple[OrganizationMembershipApplication, User, str | None]]:
+        self._ensure_same_organization(context, organization_id, ip=ip)
+        if self._approvals is None:
+            raise RuntimeError("approval repository is required")
+        return self._approvals.list_membership_applications(
+            organization_id=organization_id, status=status
+        )
+
+    def approve_membership_application(
+        self,
+        context: CurrentUserContext,
+        *,
+        organization_id: str,
+        application_id: str,
+        review_note: str | None = None,
+        ip: str | None = None,
+    ) -> OrganizationMembershipApplication:
+        self._ensure_same_organization(context, organization_id, ip=ip)
+        if self._approvals is None or self._users is None:
+            raise RuntimeError("approval and user repositories are required")
+        application = self._approvals.get_membership_application(application_id)
+        if application is None:
+            raise ApplicationNotFoundError(application_id)
+        if application.organization_id != organization_id:
+            self._deny(
+                context,
+                organization_id,
+                application_id,
+                "cross_organization_application_approve",
+                ip,
+            )
+            raise CrossOrganizationError(application.organization_id)
+        if application.status != ApplicationStatus.PENDING:
+            raise ApplicationAlreadyReviewedError(application_id)
+        applicant = self._users.get_by_id(application.user_id)
+        if applicant is None:
+            raise ApplicationNotFoundError(application_id)
+        if self._organizations.get_member(applicant.id) is not None:
+            raise ApplicantAlreadyInOrganizationError(applicant.id)
+
+        self._organizations.add_member(
+            organization_id=organization_id,
+            user_id=applicant.id,
+            role=application.requested_role,
+        )
+        self._users.set_account_status(applicant, AccountStatus.ACTIVE)
+        self._approvals.mark_membership_application_reviewed(
+            application,
+            status=ApplicationStatus.APPROVED,
+            reviewer_user_id=context.user.id,
+            review_note=review_note,
+        )
+        self._audit.record(
+            action=AuditAction.MEMBERSHIP_APPLICATION_APPROVE,
+            actor_user_id=context.user.id,
+            organization_id=organization_id,
+            target_type="membership_application",
+            target_id=application.id,
+            detail=json.dumps(
+                {
+                    "applicant_user_id": applicant.id,
+                    "role": application.requested_role,
+                },
+                ensure_ascii=False,
+            ),
+            ip=ip,
+        )
+        self._audit.record(
+            action=AuditAction.MEMBER_JOIN,
+            actor_user_id=context.user.id,
+            organization_id=organization_id,
+            target_type="user",
+            target_id=applicant.id,
+            detail=json.dumps(
+                {"role": application.requested_role, "source": "application_approved"},
+                ensure_ascii=False,
+            ),
+            ip=ip,
+        )
+        self._approvals.commit()
+        return application
+
+    def reject_membership_application(
+        self,
+        context: CurrentUserContext,
+        *,
+        organization_id: str,
+        application_id: str,
+        review_note: str | None = None,
+        ip: str | None = None,
+    ) -> OrganizationMembershipApplication:
+        self._ensure_same_organization(context, organization_id, ip=ip)
+        if self._approvals is None or self._users is None:
+            raise RuntimeError("approval and user repositories are required")
+        application = self._approvals.get_membership_application(application_id)
+        if application is None:
+            raise ApplicationNotFoundError(application_id)
+        if application.organization_id != organization_id:
+            self._deny(
+                context,
+                organization_id,
+                application_id,
+                "cross_organization_application_reject",
+                ip,
+            )
+            raise CrossOrganizationError(application.organization_id)
+        if application.status != ApplicationStatus.PENDING:
+            raise ApplicationAlreadyReviewedError(application_id)
+        applicant = self._users.get_by_id(application.user_id)
+        if applicant is None:
+            raise ApplicationNotFoundError(application_id)
+
+        self._users.set_account_status(applicant, AccountStatus.REJECTED)
+        self._approvals.mark_membership_application_reviewed(
+            application,
+            status=ApplicationStatus.REJECTED,
+            reviewer_user_id=context.user.id,
+            review_note=review_note,
+        )
+        self._audit.record(
+            action=AuditAction.MEMBERSHIP_APPLICATION_REJECT,
+            actor_user_id=context.user.id,
+            organization_id=organization_id,
+            target_type="membership_application",
+            target_id=application.id,
+            detail=json.dumps(
+                {
+                    "applicant_user_id": applicant.id,
+                    "role": application.requested_role,
+                },
+                ensure_ascii=False,
+            ),
+            ip=ip,
+        )
+        self._approvals.commit()
+        return application
 
     # -------------------------------- 内部 ---------------------------------
 

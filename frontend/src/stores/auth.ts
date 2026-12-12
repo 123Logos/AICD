@@ -22,7 +22,13 @@ import {
   storeSession,
   type SessionTokens,
 } from '@/api/client'
-import type { LoginRequest, RegisterRequest, UserRead, UserRole } from '@/api/types'
+import type {
+  LoginRequest,
+  RegisterRequest,
+  RegisterResponse,
+  UserRead,
+  UserRole,
+} from '@/api/types'
 
 export const useAuthStore = defineStore('auth', () => {
   const token = ref<string | null>(getStoredToken())
@@ -30,6 +36,7 @@ export const useAuthStore = defineStore('auth', () => {
   /** 当前账号在组织里的角色与权限（`/auth/me` 的顶层三格）。 */
   const role = ref<UserRole | null>(null)
   const permissions = ref<string[]>([])
+  const mustChangePassword = ref(false)
   const submitting = ref(false)
   const signingOut = ref(false)
 
@@ -59,6 +66,7 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = null
     role.value = null
     permissions.value = []
+    mustChangePassword.value = false
     clearStoredToken()
   }
 
@@ -95,8 +103,8 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  /** 注册：仅创建账号，成功后由调用方决定是否立即登录。 */
-  async function register(payload: RegisterRequest): Promise<UserRead> {
+  /** 注册：仅创建账号（或提交审批申请），成功后由调用方决定是否立即登录。 */
+  async function register(payload: RegisterRequest): Promise<RegisterResponse> {
     submitting.value = true
     try {
       return await authApi.register(payload)
@@ -112,6 +120,7 @@ export const useAuthStore = defineStore('auth', () => {
       user.value = current.user
       role.value = current.role ?? 'student'
       permissions.value = current.permissions ?? []
+      mustChangePassword.value = Boolean(current.must_change_password)
       return current.user
     } catch (error) {
       logout()
@@ -148,6 +157,7 @@ export const useAuthStore = defineStore('auth', () => {
     displayName,
     role,
     permissions,
+    mustChangePassword,
     hasPermission,
     login,
     register,

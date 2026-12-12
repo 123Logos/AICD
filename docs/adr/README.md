@@ -1,6 +1,6 @@
 # 架构决策记录索引（ADR）
 
-> 本目录保存 AICD 从 Phase 1 至 Beta 阶段的 34 份架构决策记录（`ADR-001` 至 `ADR-034`）。
+> 本目录保存 AICD 从 Phase 1 至 Beta 阶段的 35 份架构决策记录（`ADR-001` 至 `ADR-035`）。
 > **维护原则**：ADR 记录的是「何时、为何作出某项决策」，**本身不代表该功能已经实现**；历史 ADR 保持原貌，不改写原始决策，决策变更通过新增 ADR 或明确 superseded 关系记录。当前实现状态请查 [`../PROJECT_STATUS.md`](../PROJECT_STATUS.md)。
 
 | 编号 | 主题 | 文件 |
@@ -39,3 +39,4 @@
 | ADR-032 | 测试时钟冻结（freezegun） | [ADR-032-test-clock-freezing.md](ADR-032-test-clock-freezing.md) |
 | ADR-033 | 异步任务队列（Redis + ARQ）与资源隔离并发上限 | [ADR-033-async-tasks-redis-arq.md](ADR-033-async-tasks-redis-arq.md) |
 | ADR-034 | 本地零依赖内存运行时降级 | [ADR-034-local-zero-dependency-inline-runtime.md](ADR-034-local-zero-dependency-inline-runtime.md) |
+| ADR-035 | 可选组织身份注册、轻量审批流与系统管理员引导 | [ADR-035-optional-org-identity-registration-and-approvals.md](ADR-035-optional-org-identity-registration-and-approvals.md) |

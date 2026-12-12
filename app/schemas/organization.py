@@ -83,3 +83,65 @@ class AuditLogRead(BaseModel):
 class AuditLogListData(BaseModel):
     items: list[AuditLogRead] = Field(default_factory=list)
     total: int
+
+
+class ApplicationReviewRequest(BaseModel):
+    """审批通过或拒绝的请求体（ADR-035）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    review_note: str | None = Field(default=None, max_length=500)
+
+
+class MembershipApplicationRead(BaseModel):
+    """组织管理员视角的教师/学生身份申请记录（ADR-035）。"""
+
+    id: str
+    user_id: str
+    username: str
+    email: str | None = None
+    phone: str | None = None
+    organization_id: str
+    requested_role: Literal["student", "teacher"]
+    submitted_organization_code: str
+    submitted_organization_name: str
+    status: Literal["pending", "approved", "rejected"]
+    review_note: str | None = None
+    reviewer_username: str | None = None
+    reviewed_at: datetime | None = None
+    created_at: datetime
+
+    @field_serializer("reviewed_at")
+    def serialize_reviewed_at(self, value: datetime | None) -> str | None:
+        return format_shanghai_datetime(value) if value is not None else None
+
+    @field_serializer("created_at")
+    def serialize_created_at(self, value: datetime) -> str:
+        return format_shanghai_datetime(value)
+
+
+class OrganizationRegistrationRead(BaseModel):
+    """系统管理员视角的组织注册申请记录（ADR-035）。"""
+
+    id: str
+    applicant_user_id: str
+    applicant_username: str
+    applicant_email: str | None = None
+    applicant_phone: str | None = None
+    organization_name: str
+    organization_code: str
+    organization_kind: Literal["school", "college", "company"]
+    status: Literal["pending", "approved", "rejected"]
+    created_organization_id: str | None = None
+    review_note: str | None = None
+    reviewer_username: str | None = None
+    reviewed_at: datetime | None = None
+    created_at: datetime
+
+    @field_serializer("reviewed_at")
+    def serialize_reviewed_at(self, value: datetime | None) -> str | None:
+        return format_shanghai_datetime(value) if value is not None else None
+
+    @field_serializer("created_at")
+    def serialize_created_at(self, value: datetime) -> str:
+        return format_shanghai_datetime(value)

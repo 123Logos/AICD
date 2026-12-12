@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { isApiError } from '@/api'
+import type { OrganizationKind, RegisterRequest, RegistrationIdentity } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
 import { useResumeStore } from '@/stores/resume'
 
@@ -10,6 +11,21 @@ import { useResumeStore } from '@/stores/resume'
 const USERNAME_MIN = 3
 const PASSWORD_MIN = 8
 const PASSWORD_MAX_BYTES = 72
+
+type IdentityChoice = '' | RegistrationIdentity
+
+const IDENTITY_OPTIONS: ReadonlyArray<{ value: IdentityChoice; label: string }> = [
+  { value: '', label: '不选择身份' },
+  { value: 'student', label: '学生' },
+  { value: 'teacher', label: '教师' },
+  { value: 'organization', label: '组织' },
+]
+
+const ORGANIZATION_KIND_OPTIONS: ReadonlyArray<{ value: OrganizationKind; label: string }> = [
+  { value: 'school', label: '学校' },
+  { value: 'college', label: '学院' },
+  { value: 'company', label: '企业' },
+]
 
 const auth = useAuthStore()
 const resume = useResumeStore()
@@ -20,7 +36,21 @@ const email = ref('')
 const phone = ref('')
 const password = ref('')
 const confirmPassword = ref('')
+const identity = ref<IdentityChoice>('')
+const organizationName = ref('')
+const organizationCode = ref('')
+const organizationKind = ref<OrganizationKind>('school')
 const errorMessage = ref('')
+const pendingMessage = ref('')
+
+const needsOrganizationFields = computed(() => identity.value !== '')
+const isOrganizationRegistration = computed(() => identity.value === 'organization')
+const submitButtonText = computed(() => {
+  if (auth.submitting) return '提交中…'
+  if (isOrganizationRegistration.value) return '提交组织注册申请'
+  if (needsOrganizationFields.value) return '注册'
+  return '注册并登录'
+})
 
 /**
  * 密码可见性：两个输入框各自独立。
@@ -59,11 +89,16 @@ function localValidate(): string | null {
     return '密码过长（UTF-8 编码后不得超过 72 字节）。'
   }
   if (password.value !== confirmPassword.value) return '两次输入的密码不一致。'
+  if (needsOrganizationFields.value) {
+    if (!organizationName.value.trim()) return '请填写组织名称。'
+    if (!organizationCode.value.trim()) return '请填写组织码。'
+  }
   return null
 }
 
 async function submit(): Promise<void> {
   errorMessage.value = ''
+  pendingMessage.value = ''
   const invalid = localValidate()
   if (invalid) {
     errorMessage.value = invalid
@@ -73,17 +108,36 @@ async function submit(): Promise<void> {
   try {
     resume.reset()
     const trimmedPhone = phone.value.trim()
-    await auth.register({
+    const payload: RegisterRequest = {
       username: username.value.trim(),
       password: password.value,
       email: email.value.trim() ? email.value.trim() : null,
       // 留空就发 `null` 而不是 `''`：空串与「没填」在后端是同一件事，
       // 但发空串会让日志里出现一个看起来像「填过但被清空」的值。
       phone: trimmedPhone ? normalizePhone(trimmedPhone) : null,
-    })
-    // 注册接口只返回用户，不签发 Token；这里直接登录，避免让用户再输一次密码。
+    }
+    if (identity.value) {
+      payload.identity = identity.value
+      payload.organization_name = organizationName.value.trim()
+      payload.organization_code = organizationCode.value.trim()
+      if (identity.value === 'organization') {
+        payload.organization_kind = organizationKind.value
+      }
+    }
+
+    const result = await auth.register(payload)
+    if (result.approval_required) {
+      pendingMessage.value =
+        result.message ||
+        (identity.value === 'organization'
+          ? '你的组织注册申请正在等待系统管理员审核，请审核通过后再登录。'
+          : '你的组织身份申请正在等待组织管理员审核，请审核通过后再登录。')
+      return
+    }
+
+    // 注册直接生效时自动登录，避免让用户再输一次密码。
     await auth.login({ identifier: username.value.trim(), password: password.value })
-    await router.replace({ name: 'resume-editor' })
+    await router.replace({ name: identity.value ? 'dashboard' : 'resume-editor' })
   } catch (error) {
     errorMessage.value = isApiError(error) ? error.message : '注册失败，请稍后重试。'
   }
@@ -97,7 +151,62 @@ async function submit(): Promise<void> {
       <h1>创建账号</h1>
       <p class="intro">注册后即可填写档案并生成简历，档案保存在数据库中，换设备也能继续编辑。</p>
 
-      <form class="auth-form" @submit.prevent="submit">
+      <div v-if="pendingMessage" class="pending-panel" role="status" data-testid="pending-approval-panel">
+        <p class="pending-title">申请已提交，等待审核</p>
+        <p class="pending-body">{{ pendingMessage }}</p>
+        <RouterLink class="primary-button primary-link" :to="{ name: 'login' }">前往登录页</RouterLink>
+      </div>
+
+      <form v-else class="auth-form" @submit.prevent="submit">
+        <label class="field">
+          <span>注册身份（选填）</span>
+          <select v-model="identity" class="select-input" data-testid="register-identity">
+            <option v-for="option in IDENTITY_OPTIONS" :key="option.value" :value="option.value">
+              {{ option.label }}
+            </option>
+          </select>
+        </label>
+
+        <template v-if="needsOrganizationFields">
+          <label class="field">
+            <span>组织名称</span>
+            <input
+              v-model="organizationName"
+              maxlength="100"
+              :placeholder="isOrganizationRegistration ? '填写待注册的组织全称' : '填写所属组织的名称'"
+              data-testid="register-org-name"
+            />
+          </label>
+          <label class="field">
+            <span>组织码</span>
+            <input
+              v-model="organizationCode"
+              maxlength="50"
+              :placeholder="isOrganizationRegistration ? '设置唯一组织码（如 AI2026）' : '填写所属组织的组织码'"
+              data-testid="register-org-code"
+            />
+          </label>
+          <label v-if="isOrganizationRegistration" class="field">
+            <span>组织类型</span>
+            <select v-model="organizationKind" class="select-input" data-testid="register-org-kind">
+              <option
+                v-for="option in ORGANIZATION_KIND_OPTIONS"
+                :key="option.value"
+                :value="option.value"
+              >
+                {{ option.label }}
+              </option>
+            </select>
+          </label>
+          <p class="identity-hint">
+            {{
+              isOrganizationRegistration
+                ? '提交后将由系统管理员审核，审核通过后组织正式生效，你将成为该组织管理员。'
+                : '组织码与组织名称一致时将直接完成注册并加入组织；名称不一致时将提交给该组织管理员审核。'
+            }}
+          </p>
+        </template>
+
         <label class="field">
           <span>用户名</span>
           <input v-model="username" autocomplete="username" placeholder="3 个字符以上，不含空格" />
@@ -227,7 +336,7 @@ async function submit(): Promise<void> {
         <p v-if="errorMessage" class="feedback feedback--error">{{ errorMessage }}</p>
 
         <button class="primary-button" type="submit" :disabled="auth.submitting">
-          {{ auth.submitting ? '注册中…' : '注册并登录' }}
+          {{ submitButtonText }}
         </button>
       </form>
 
@@ -249,8 +358,15 @@ h1 { margin: 0; font-size: var(--text-5xl); font-weight: 650; }
 .auth-form { display: grid; gap: 16px; }
 .field { display: grid; gap: 6px; }
 .field span { color: var(--ui-ink-muted); font-size: var(--text-sm); }
-input { width: 100%; border: 1px solid var(--ui-border-strong); border-radius: var(--ui-radius); padding: 11px 12px; color: var(--ui-ink); background: var(--ui-surface); font: inherit; font-size: var(--text-md); outline: 0; }
-input:focus { border-color: var(--theme-rule); box-shadow: 0 0 0 2px var(--theme-fade); }
+input,
+.select-input { width: 100%; border: 1px solid var(--ui-border-strong); border-radius: var(--ui-radius); padding: 11px 12px; color: var(--ui-ink); background: var(--ui-surface); font: inherit; font-size: var(--text-md); outline: 0; }
+input:focus,
+.select-input:focus { border-color: var(--theme-rule); box-shadow: 0 0 0 2px var(--theme-fade); }
+.identity-hint { margin: 0; border-left: 3px solid var(--theme-rule); padding: 8px 12px; color: var(--ui-ink-muted); background: var(--ui-surface-soft); font-size: var(--text-sm); line-height: 1.6; }
+.pending-panel { display: grid; gap: 12px; border: 1px solid var(--ui-warning-border); border-left: 4px solid var(--ui-warning-border); border-radius: var(--ui-radius); padding: 16px; background: var(--ui-warning-soft); }
+.pending-title { margin: 0; color: var(--ui-warning); font-size: var(--text-lg); font-weight: 650; }
+.pending-body { margin: 0; color: var(--ui-ink); font-size: var(--text-base); line-height: 1.6; }
+.primary-link { display: inline-flex; justify-content: center; text-decoration: none; }
 
 /* ---- 密码可见性切换（与 LoginView 完全一致） ---- */
 .password-field { position: relative; display: block; }

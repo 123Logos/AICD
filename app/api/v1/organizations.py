@@ -7,18 +7,26 @@
 所有 4xx/5xx 都由 `app/main.py` 的处理器转成 T6 统一错误模型。
 """
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from app.core.error_messages import ErrorMessage
-from app.core.permissions import AUDIT_READ, ORG_MEMBER_MANAGE, ORG_MEMBER_READ, UserRole
+from app.core.permissions import (
+    AUDIT_READ,
+    ORG_APPLICATION_REVIEW,
+    ORG_MEMBER_MANAGE,
+    ORG_MEMBER_READ,
+    UserRole,
+)
 from app.core.responses import success_response
 from app.schemas.auth import OrganizationBrief
 from app.schemas.organization import (
+    ApplicationReviewRequest,
     AuditLogListData,
     AuditLogRead,
     MemberRead,
+    MembershipApplicationRead,
     OrganizationOverviewData,
     RoleUpdateRequest,
 )
@@ -30,6 +38,9 @@ from app.services.dependencies import (
     require_permission,
 )
 from app.services.organization_service import (
+    ApplicantAlreadyInOrganizationError,
+    ApplicationAlreadyReviewedError,
+    ApplicationNotFoundError,
     CannotChangeOwnRoleError,
     CrossOrganizationError,
     InvalidRoleAssignmentError,
@@ -45,6 +56,9 @@ OrganizationServiceDep = Annotated[OrganizationService, Depends(get_organization
 CurrentContextDep = Annotated[CurrentUserContext, Depends(get_current_context)]
 MemberReaderDep = Annotated[CurrentUserContext, Depends(require_permission(ORG_MEMBER_READ))]
 MemberManagerDep = Annotated[CurrentUserContext, Depends(require_permission(ORG_MEMBER_MANAGE))]
+ApplicationReviewerDep = Annotated[
+    CurrentUserContext, Depends(require_permission(ORG_APPLICATION_REVIEW))
+]
 AuditReaderDep = Annotated[CurrentUserContext, Depends(require_permission(AUDIT_READ))]
 
 # 文案一律来自 `ErrorMessage` 受信目录（G3 会拦路由里的中文字面量）：
@@ -75,6 +89,20 @@ def _translate(error: OrganizationError) -> HTTPException:
     if isinstance(error, InvalidRoleAssignmentError):
         return HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=ErrorMessage.ROLE_NOT_ASSIGNABLE
+        )
+    if isinstance(error, ApplicationNotFoundError):
+        return HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=ErrorMessage.APPLICATION_NOT_FOUND
+        )
+    if isinstance(error, ApplicationAlreadyReviewedError):
+        return HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=ErrorMessage.APPLICATION_ALREADY_REVIEWED,
+        )
+    if isinstance(error, ApplicantAlreadyInOrganizationError):
+        return HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=ErrorMessage.APPLICANT_ALREADY_IN_ORGANIZATION,
         )
     return HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
@@ -178,4 +206,112 @@ def list_audit_logs(
             ],
             total=total,
         ).model_dump(mode="json"),
+    )
+
+
+@router.get("/{organization_id}/applications")
+def list_membership_applications(
+    organization_id: str,
+    request: Request,
+    context: ApplicationReviewerDep,
+    service: OrganizationServiceDep,
+    application_status: Annotated[
+        Literal["pending", "approved", "rejected"] | None,
+        Query(alias="status"),
+    ] = None,
+) -> dict[str, Any]:
+    """本组织教师/学生身份申请列表（ADR-035）。仅本组织 `school_admin` 可访问。"""
+    try:
+        rows = service.list_membership_applications(
+            context,
+            organization_id,
+            status=application_status,
+            ip=client_ip(request),
+        )
+    except OrganizationError as error:
+        raise _translate(error) from error
+    return success_response(
+        request,
+        {
+            "items": [
+                MembershipApplicationRead(
+                    id=app_row.id,
+                    user_id=applicant.id,
+                    username=applicant.username,
+                    email=applicant.email,
+                    phone=applicant.phone,
+                    organization_id=app_row.organization_id,
+                    requested_role=app_row.requested_role,  # type: ignore[arg-type]
+                    submitted_organization_code=app_row.submitted_organization_code,
+                    submitted_organization_name=app_row.submitted_organization_name,
+                    status=app_row.status,  # type: ignore[arg-type]
+                    review_note=app_row.review_note,
+                    reviewer_username=reviewer_username,
+                    reviewed_at=app_row.reviewed_at,
+                    created_at=app_row.created_at,
+                ).model_dump(mode="json")
+                for app_row, applicant, reviewer_username in rows
+            ]
+        },
+    )
+
+
+@router.post("/{organization_id}/applications/{application_id}/approve")
+def approve_membership_application(
+    organization_id: str,
+    application_id: str,
+    request: Request,
+    context: ApplicationReviewerDep,
+    service: OrganizationServiceDep,
+    payload: ApplicationReviewRequest | None = None,
+) -> dict[str, Any]:
+    """组织管理员审批通过教师/学生身份申请（ADR-035）。"""
+    try:
+        reviewed = service.approve_membership_application(
+            context,
+            organization_id=organization_id,
+            application_id=application_id,
+            review_note=payload.review_note if payload else None,
+            ip=client_ip(request),
+        )
+    except OrganizationError as error:
+        raise _translate(error) from error
+    return success_response(
+        request,
+        {
+            "application_id": reviewed.id,
+            "status": reviewed.status,
+            "user_id": reviewed.user_id,
+            "role": reviewed.requested_role,
+        },
+    )
+
+
+@router.post("/{organization_id}/applications/{application_id}/reject")
+def reject_membership_application(
+    organization_id: str,
+    application_id: str,
+    request: Request,
+    context: ApplicationReviewerDep,
+    service: OrganizationServiceDep,
+    payload: ApplicationReviewRequest | None = None,
+) -> dict[str, Any]:
+    """组织管理员拒绝教师/学生身份申请（ADR-035）。"""
+    try:
+        reviewed = service.reject_membership_application(
+            context,
+            organization_id=organization_id,
+            application_id=application_id,
+            review_note=payload.review_note if payload else None,
+            ip=client_ip(request),
+        )
+    except OrganizationError as error:
+        raise _translate(error) from error
+    return success_response(
+        request,
+        {
+            "application_id": reviewed.id,
+            "status": reviewed.status,
+            "user_id": reviewed.user_id,
+        },
     )

@@ -11,4 +11,5 @@ export const ROLE_LABELS: Readonly<Record<UserRole, string>> = {
   teacher: '教师',
   school_admin: '学校管理员',
   platform_admin: '平台管理员',
+  system_admin: '系统管理员',
 }

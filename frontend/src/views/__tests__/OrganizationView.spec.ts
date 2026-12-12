@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { authHttp, http } from '@/api/client'
 import type { ApiErrorBody } from '@/api/types'
+import { useAuthStore } from '@/stores/auth'
 import OrganizationView from '@/views/OrganizationView.vue'
 
 const ORGANIZATION_ID = 'org-1'
@@ -93,6 +94,44 @@ const INVITATIONS = [
     redeemed_by: ['teacher06'],
   },
 ]
+
+const MEMBERSHIP_APPLICATIONS = [
+  {
+    id: 'app-1',
+    user_id: 'user-pending-1',
+    username: 'pending_teacher',
+    email: 'pt@example.com',
+    phone: null,
+    organization_id: ORGANIZATION_ID,
+    requested_role: 'teacher',
+    submitted_organization_code: 'AI2026',
+    submitted_organization_name: '写错的示例大学',
+    status: 'pending',
+    review_note: null,
+    reviewer_username: null,
+    reviewed_at: null,
+    created_at: '2026-12-12T09:15:00+08:00',
+  },
+]
+
+const ORG_REGISTRATIONS = [
+  {
+    id: 'org-reg-1',
+    applicant_user_id: 'user-owner-1',
+    applicant_username: 'future_owner',
+    applicant_email: 'owner@future.edu',
+    applicant_phone: '13900001111',
+    organization_name: '未来科技大学',
+    organization_code: 'FUTURE2026',
+    organization_kind: 'school',
+    status: 'pending',
+    created_organization_id: null,
+    review_note: null,
+    reviewer_username: null,
+    reviewed_at: null,
+    created_at: '2026-12-12T09:20:00+08:00',
+  },
+]
 let calls: string[] = []
 let savedAdapters: Array<[AxiosInstance, AxiosInstance['defaults']['adapter']]> = []
 let overviewResponse: unknown = OVERVIEW
@@ -136,12 +175,39 @@ function fakeAdapter(config: InternalAxiosRequestConfig): Promise<AxiosResponse>
   if (method === 'get' && url === `/organizations/${ORGANIZATION_ID}/invitations`) {
     return Promise.resolve(envelope(config, { data: { items: INVITATIONS }, meta: { request_id: 'r' } }))
   }
+  if (method === 'get' && url === `/organizations/${ORGANIZATION_ID}/applications`) {
+    return Promise.resolve(
+      envelope(config, { data: { items: MEMBERSHIP_APPLICATIONS }, meta: { request_id: 'r' } }),
+    )
+  }
+  if (method === 'post' && url === `/organizations/${ORGANIZATION_ID}/applications/app-1/approve`) {
+    return Promise.resolve(
+      envelope(config, { data: { application_id: 'app-1', status: 'approved' }, meta: { request_id: 'r' } }),
+    )
+  }
+  if (method === 'get' && url === '/system/organization-applications') {
+    return Promise.resolve(
+      envelope(config, { data: { items: ORG_REGISTRATIONS }, meta: { request_id: 'r' } }),
+    )
+  }
+  if (method === 'post' && url === '/system/organization-applications/org-reg-1/approve') {
+    return Promise.resolve(
+      envelope(
+        config,
+        { data: { application_id: 'org-reg-1', status: 'approved' }, meta: { request_id: 'r' } },
+      ),
+    )
+  }
   return Promise.reject(failure(config, 404, `未桩住的请求：${method.toUpperCase()} ${url}`))
 }
 
-async function mountView() {
+async function mountView(permissions: string[] = []) {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const auth = useAuthStore()
+  auth.permissions = permissions
   const wrapper = mount(OrganizationView, {
-    global: { plugins: [createPinia()] },
+    global: { plugins: [pinia] },
   })
   await flushPromises()
   await flushPromises()
@@ -300,5 +366,36 @@ describe('操作记录与时间（2026-11-15 第 25 轮）', () => {
     expect(wrapper.text()).toContain('2026-11-12 09:05')
     // 邀请码：2026-11-19T09:00:00+08:00 → 2026-11-19 09:00
     expect(wrapper.text()).toContain('2026-11-19 09:00')
+  })
+})
+
+describe('双级审批界面（ADR-035）', () => {
+  it('学校管理员看到本组织身份申请审批区，看不到系统管理员组织注册审批区', async () => {
+    const wrapper = await mountView(['org:application:review'])
+
+    const orgSection = wrapper.find('[data-testid="org-membership-approvals"]')
+    expect(orgSection.exists()).toBe(true)
+    expect(orgSection.text()).toContain('pending_teacher')
+    expect(orgSection.text()).toContain('写错的示例大学')
+    expect(wrapper.find('[data-testid="system-org-approvals"]').exists()).toBe(false)
+
+    await orgSection.find('.button').trigger('click')
+    await flushPromises()
+    expect(calls).toContain(`post /organizations/${ORGANIZATION_ID}/applications/app-1/approve`)
+  })
+
+  it('系统管理员看到组织注册审批区且不显示无组织邀请码提示，可审批通过', async () => {
+    meStatus = 404
+    const wrapper = await mountView(['system:org:approve'])
+
+    const sysSection = wrapper.find('[data-testid="system-org-approvals"]')
+    expect(sysSection.exists()).toBe(true)
+    expect(sysSection.text()).toContain('未来科技大学')
+    expect(sysSection.text()).toContain('FUTURE2026')
+    expect(wrapper.find('.empty-state').exists()).toBe(false)
+
+    await sysSection.find('.button').trigger('click')
+    await flushPromises()
+    expect(calls).toContain('post /system/organization-applications/org-reg-1/approve')
   })
 })

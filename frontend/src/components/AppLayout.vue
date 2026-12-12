@@ -33,6 +33,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterView } from 'vue-router'
 
 import AppTopBar from '@/components/AppTopBar.vue'
+import ForcePasswordChangeModal from '@/components/ForcePasswordChangeModal.vue'
 import ModuleNav from '@/components/ModuleNav.vue'
 import ProfileModal from '@/components/ProfileModal.vue'
 import ResumeCreateDialog from '@/components/ResumeCreateDialog.vue'
@@ -222,6 +223,7 @@ function openCreate(): void {
     -->
     <SettingsModal />
     <ProfileModal />
+    <ForcePasswordChangeModal />
   </div>
 </template>
 

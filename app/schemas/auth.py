@@ -14,10 +14,22 @@
 """
 
 from datetime import datetime
+from typing import Literal
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from app.core.permissions import UserRole
+
+RegistrationIdentity = Literal["student", "teacher", "organization"]
+OrganizationKind = Literal["school", "college", "company"]
 
 BCRYPT_MAX_PASSWORD_BYTES = 72
 
@@ -84,6 +96,11 @@ class RegisterRequest(BaseModel):
     #: 账号手机号（≠ 简历上展示的 `student_profiles.contact`），可空。
     #: 一旦填了就**默认**是登录标识之一（`ADR-025` §2.1）。
     phone: str | None = Field(default=None, max_length=20)
+    #: ADR-035：可选注册身份。留空（`None`）完全沿用原普通注册流程。
+    identity: RegistrationIdentity | None = None
+    organization_name: str | None = Field(default=None, max_length=100)
+    organization_code: str | None = Field(default=None, max_length=50)
+    organization_kind: OrganizationKind | None = None
 
     @field_validator("username")
     @classmethod
@@ -136,6 +153,50 @@ class RegisterRequest(BaseModel):
         if not candidate:
             return None
         return normalize_phone(candidate)
+
+    @field_validator("organization_name")
+    @classmethod
+    def validate_organization_name(cls, value: str | None, info: ValidationInfo) -> str | None:
+        candidate = value.strip() if value is not None else ""
+        if not candidate:
+            return None
+        if info.data.get("identity") is None:
+            raise ValueError("organization fields require selecting an identity")
+        return candidate
+
+    @field_validator("organization_code")
+    @classmethod
+    def validate_organization_code(cls, value: str | None, info: ValidationInfo) -> str | None:
+        candidate = value.strip() if value is not None else ""
+        if not candidate:
+            return None
+        if info.data.get("identity") is None:
+            raise ValueError("organization fields require selecting an identity")
+        return candidate
+
+    @field_validator("organization_kind")
+    @classmethod
+    def validate_organization_kind(
+        cls, value: OrganizationKind | None, info: ValidationInfo
+    ) -> OrganizationKind | None:
+        if value is None:
+            return None
+        identity = info.data.get("identity")
+        if identity is None:
+            raise ValueError("organization fields require selecting an identity")
+        if identity != "organization":
+            raise ValueError("organization_kind is only allowed for organization registration")
+        return value
+
+    @model_validator(mode="after")
+    def validate_identity_fields(self) -> "RegisterRequest":
+        if self.identity is None:
+            return self
+        if not self.organization_name:
+            raise ValueError("organization_name is required for the selected identity")
+        if not self.organization_code:
+            raise ValueError("organization_code is required for the selected identity")
+        return self
 
 
 def validate_password_bytes(value: str) -> str:
@@ -269,3 +330,18 @@ class CurrentUserData(BaseModel):
     role: UserRole
     organization: OrganizationBrief | None = None
     permissions: list[str]
+    must_change_password: bool = False
+
+
+class RegisterResponseData(BaseModel):
+    """`POST /auth/register` 的 `data`。
+
+    不回显 `role`（保持 ADR-025 既有契约）：角色真实来源仍是 `/auth/me`。
+    `approval_required=True` 时前端不自动登录，直接展示待审核说明。
+    """
+
+    user: UserRead
+    account_status: str = "active"
+    approval_required: bool = False
+    organization: OrganizationBrief | None = None
+    message: str | None = None

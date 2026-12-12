@@ -14,6 +14,11 @@ DEVELOPMENT_JWT_SECRET_KEY = "development-only-insecure-jwt-secret-key-do-not-us
 #: ——宁可 503 也不静默换实现。
 INLINE_TASK_ENVIRONMENTS = frozenset({"development", "local"})
 
+#: 允许使用内置初始系统管理员口令的环境白名单（ADR-035）：
+#: 仅限本地开发、测试与 Beta 环境；生产环境必须通过环境变量 `INITIAL_SYSTEM_ADMIN_PASSWORD` 显式注入。
+DEV_BETA_INITIAL_ADMIN_ENVIRONMENTS = frozenset({"development", "local", "test", "beta"})
+_DEV_BETA_INITIAL_ADMIN_PASSWORD = "12345678"
+
 
 class Settings(BaseSettings):
     app_name: str = "ai-career-platform"
@@ -60,6 +65,10 @@ class Settings(BaseSettings):
     jwt_secret_key: str | None = None
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = Field(default=15, gt=0)
+    #: 初始系统管理员配置（ADR-035）。生产环境必须通过 `INITIAL_SYSTEM_ADMIN_PASSWORD` 注入，
+    #: 严禁在生产回落默认初始口令。
+    initial_system_admin_username: str = "admin123"
+    initial_system_admin_password: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -124,6 +133,14 @@ class Settings(BaseSettings):
     @property
     def jwt_expire_seconds(self) -> int:
         return self.jwt_expire_minutes * 60
+
+    def resolved_initial_system_admin_password(self) -> str | None:
+        """解析初始系统管理员密码：显式配置优先；开发/Beta 环境可回落指定初始值，生产不回落。"""
+        if self.initial_system_admin_password:
+            return self.initial_system_admin_password
+        if self.environment.strip().lower() in DEV_BETA_INITIAL_ADMIN_ENVIRONMENTS:
+            return _DEV_BETA_INITIAL_ADMIN_PASSWORD
+        return None
 
 
 @lru_cache

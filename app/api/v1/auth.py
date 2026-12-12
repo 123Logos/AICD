@@ -39,11 +39,16 @@ from app.schemas.auth import (
     UserRead,
 )
 from app.services.auth_service import (
+    AccountPendingOrgApprovalError,
+    AccountPendingSystemApprovalError,
     AuthService,
     CurrentUserContext,
     EmailAlreadyExistsError,
     InvalidCredentialsError,
     InvalidTokenError,
+    OrganizationCodeAlreadyExistsError,
+    OrganizationCodeNotFoundError,
+    OrganizationCodePendingError,
     PasswordMismatchError,
     PasswordUnchangedError,
     PhoneAlreadyExistsError,
@@ -87,7 +92,7 @@ def register(
     # 限流装饰器放在路由装饰器下面（更靠近函数），这是 slowapi 的要求；
     # B6 收口删掉了组织码那两条 400，但限流不能跟着丢。
     try:
-        user = service.register(payload, ip=client_ip(request))
+        result = service.register(payload, ip=client_ip(request))
     except UsernameAlreadyExistsError as error:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -103,7 +108,32 @@ def register(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=ErrorMessage.PHONE_EXISTS,
         ) from error
-    return success_response(request, {"user": user.model_dump(mode="json")})
+    except AccountPendingOrgApprovalError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=ErrorMessage.ACCOUNT_PENDING_ORG_DUPLICATE,
+        ) from error
+    except AccountPendingSystemApprovalError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=ErrorMessage.ACCOUNT_PENDING_SYSTEM_DUPLICATE,
+        ) from error
+    except OrganizationCodeNotFoundError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=ErrorMessage.ORGANIZATION_CODE_NOT_FOUND,
+        ) from error
+    except OrganizationCodeAlreadyExistsError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=ErrorMessage.ORGANIZATION_CODE_EXISTS,
+        ) from error
+    except OrganizationCodePendingError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=ErrorMessage.ORGANIZATION_CODE_PENDING,
+        ) from error
+    return success_response(request, result.model_dump(mode="json"))
 
 
 @router.post("/login")
@@ -113,10 +143,10 @@ def login(
     request: Request,
     service: AuthServiceDep,
 ) -> dict[str, Any]:
-    """登录：`identifier` 可以是用户名 / 邮箱 / 手机号（`ADR-025` §2.3）。
+    """登录：`identifier` 可以是用户名 / 邮箱 / 手机号（`ADR-025` §2.3 + `ADR-035` 待审核拦截）。
 
-    失败只有一句「用户名或密码错误」——三种标识共用同一句话，
-    否则「这个邮箱注册过吗」就变成一次免费的探测。
+    标识不存在或密码错误共用一句「用户名或密码错误」；密码校验通过后若账号处于待审核
+    或已拒绝状态，则拦截登录并明确提示当前状态。
     """
     try:
         token = service.login(payload, ip=client_ip(request))
@@ -124,6 +154,16 @@ def login(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=ErrorMessage.INVALID_CREDENTIALS,
+        ) from error
+    except AccountPendingOrgApprovalError as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=ErrorMessage.ACCOUNT_PENDING_ORG_LOGIN,
+        ) from error
+    except AccountPendingSystemApprovalError as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=ErrorMessage.ACCOUNT_PENDING_SYSTEM_LOGIN,
         ) from error
     return success_response(request, token.model_dump(mode="json"))
 

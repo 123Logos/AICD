@@ -49,6 +49,24 @@ class ErrorMessage(StrEnum):
     SELF_ROLE_CHANGE = "不能修改自己的角色，请让另一位管理员操作。"
     ROLE_NOT_ASSIGNABLE = "这个角色不能在这里授予。"
     ORGANIZATION_ACTION_FAILED = "组织操作没有完成，请稍后重试。"
+    # ---- ADR-035：可选组织身份注册、待审核登录拦截与两级审批 ----
+    ORGANIZATION_CODE_NOT_FOUND = "组织码不存在，请检查后重新填写。"
+    ORGANIZATION_CODE_EXISTS = "该组织码已被使用，请更换组织码后重试。"
+    ORGANIZATION_CODE_PENDING = "该组织码已有正在审核中的组织注册申请，请勿重复提交。"
+    ACCOUNT_PENDING_ORG_LOGIN = "你的组织身份申请正在等待组织管理员审核，请审核通过后再登录。"
+    ACCOUNT_PENDING_SYSTEM_LOGIN = "你的组织注册申请正在等待系统管理员审核，请审核通过后再登录。"
+    ACCOUNT_PENDING_ORG_DUPLICATE = "当前账号正在等待组织管理员审核，请勿重复注册。"
+    ACCOUNT_PENDING_SYSTEM_DUPLICATE = "当前账号正在等待系统管理员审核，请勿重复注册。"
+    ACCOUNT_APPLICATION_REJECTED = "你的注册申请未通过审核，请联系管理员了解详情。"
+    APPLICATION_NOT_FOUND = "这条申请不存在或无法访问，请刷新列表后重试。"
+    APPLICATION_ALREADY_REVIEWED = "这条申请已经处理完成，请刷新页面查看最新状态。"
+    APPLICANT_ALREADY_IN_ORGANIZATION = "该用户已经加入组织，无法重复审批通过。"
+    ORG_FIELDS_FORBIDDEN_WITHOUT_IDENTITY = (
+        "未选择身份时不能填写组织信息，请先选择身份或清空组织栏。"
+    )
+    ORG_NAME_REQUIRED_FOR_IDENTITY = "选择该身份时必须填写组织名称。"
+    ORG_CODE_REQUIRED_FOR_IDENTITY = "选择该身份时必须填写组织码。"
+    ORG_KIND_ONLY_FOR_ORGANIZATION = "只有选择「组织」身份时才可设置组织类型。"
     # ---- 批次 B6（ADR-023）：组织邀请。四种不可用情形（不存在/撤销/过期/用尽）
     # 对外同一句，不区分细节，避免这个端点变成「猜邀请码是否存在」的探针。 ----
     INVITATION_INVALID = "邀请码无效或已失效，请向学校管理员重新获取。"
@@ -248,6 +266,12 @@ FIELD_LABELS = {
     "url": "链接",
     "city_preferences": "期望城市",
     "city": "城市",
+    # ADR-035：可选组织身份注册与审批。
+    "identity": "注册身份",
+    "organization_name": "组织名称",
+    "organization_code": "组织码",
+    "organization_kind": "组织类型",
+    "review_note": "审核意见",
 }
 
 HTTP_DETAIL_ALIASES = {
@@ -298,6 +322,18 @@ VALIDATOR_MESSAGES = {
     "portfolio urls must be unique": ErrorMessage.PORTFOLIO_DUPLICATE,
     "city must not be blank": ErrorMessage.CITY_BLANK,
     "city preferences must be unique": ErrorMessage.CITY_DUPLICATE,
+    "organization fields require selecting an identity": (
+        ErrorMessage.ORG_FIELDS_FORBIDDEN_WITHOUT_IDENTITY
+    ),
+    "organization_name is required for the selected identity": (
+        ErrorMessage.ORG_NAME_REQUIRED_FOR_IDENTITY
+    ),
+    "organization_code is required for the selected identity": (
+        ErrorMessage.ORG_CODE_REQUIRED_FOR_IDENTITY
+    ),
+    "organization_kind is only allowed for organization registration": (
+        ErrorMessage.ORG_KIND_ONLY_FOR_ORGANIZATION
+    ),
 }
 
 VALIDATION_TYPES = {

@@ -21,20 +21,37 @@ import { computed, onMounted, ref } from 'vue'
 
 import { isApiError } from '@/api'
 import {
+  approveMembershipApplication,
+  approveOrganizationRegistration,
   changeMemberRole,
   createInvitation,
   fetchAuditLogs,
   fetchInvitations,
+  fetchMembershipApplications,
   fetchMyOrganization,
   fetchOrganizationMembers,
+  fetchOrganizationRegistrations,
   redeemInvitation,
+  rejectMembershipApplication,
+  rejectOrganizationRegistration,
   revokeInvitation,
   type AssignableRole,
   type OrganizationInvitation,
 } from '@/api/organizations'
-import type { AuditLogEntry, OrganizationMember, OrganizationOverview, UserRole } from '@/api/types'
+import type {
+  ApplicationStatus,
+  AuditLogEntry,
+  MembershipApplication,
+  OrganizationMember,
+  OrganizationOverview,
+  OrganizationRegistrationApplication,
+  UserRole,
+} from '@/api/types'
 import { ROLE_LABELS } from '@/config/roles'
+import { useAuthStore } from '@/stores/auth'
 import { formatDateTimeMinute } from '@/utils/datetime'
+
+const auth = useAuthStore()
 
 const loading = ref(true)
 const errorMessage = ref('')
@@ -81,10 +98,37 @@ const ACTION_LABELS: Record<string, string> = {
   'resume.export_pdf': '导出简历 PDF',
   'resume.batch_download': '批量下载简历',
   'skill.teacher_confirm': '确认学生技能',
+  'membership_application.create': '提交组织身份申请',
+  'membership_application.approve': '通过组织身份申请',
+  'membership_application.reject': '拒绝组织身份申请',
+  'org_registration.create': '提交组织注册申请',
+  'org_registration.approve': '通过组织注册申请',
+  'org_registration.reject': '拒绝组织注册申请',
+}
+
+const APPLICATION_STATUS_LABELS: Record<ApplicationStatus, string> = {
+  pending: '待审核',
+  approved: '已通过',
+  rejected: '已拒绝',
+}
+
+const ORG_KIND_LABELS: Record<string, string> = {
+  school: '学校',
+  college: '学院',
+  company: '企业',
 }
 
 const canManage = computed(() => overview.value?.role === 'school_admin')
 const canReadAudit = computed(() => canManage.value)
+const isSystemAdmin = computed(() => auth.hasPermission('system:org:approve'))
+
+function applicationStatusLabel(status: ApplicationStatus): string {
+  return APPLICATION_STATUS_LABELS[status] ?? status
+}
+
+function orgKindLabel(kind: string): string {
+  return ORG_KIND_LABELS[kind] ?? kind
+}
 
 function roleLabel(role: UserRole): string {
   return ROLE_LABELS[role] ?? role
@@ -135,6 +179,90 @@ const redeemCode = ref('')
 const redeemError = ref('')
 const redeemNotice = ref('')
 const redeeming = ref(false)
+
+/* ------------------ 组织身份申请审批（ADR-035 · 校级） ------------------ */
+
+const membershipApps = ref<MembershipApplication[]>([])
+const membershipAppsError = ref('')
+const membershipReviewNotes = ref<Record<string, string>>({})
+const reviewingMembershipId = ref<string | null>(null)
+
+async function loadMembershipApplications(organizationId: string): Promise<void> {
+  if (!canManage.value) return
+  membershipAppsError.value = ''
+  try {
+    membershipApps.value = await fetchMembershipApplications(organizationId)
+  } catch (error) {
+    membershipAppsError.value = messageOf(error, '身份申请列表暂时无法读取，请稍后重试。')
+  }
+}
+
+async function handleReviewMembership(
+  application: MembershipApplication,
+  decision: 'approve' | 'reject',
+): Promise<void> {
+  if (!overview.value || reviewingMembershipId.value) return
+  reviewingMembershipId.value = application.id
+  membershipAppsError.value = ''
+  try {
+    const note = membershipReviewNotes.value[application.id] ?? ''
+    if (decision === 'approve') {
+      await approveMembershipApplication(overview.value.organization.id, application.id, note)
+    } else {
+      await rejectMembershipApplication(overview.value.organization.id, application.id, note)
+    }
+    delete membershipReviewNotes.value[application.id]
+    await Promise.all([
+      loadMembershipApplications(overview.value.organization.id),
+      loadMembers(overview.value.organization.id),
+      loadAuditLogs(overview.value.organization.id),
+    ])
+  } catch (error) {
+    membershipAppsError.value = messageOf(error, '审批没有完成，请稍后重试。')
+  } finally {
+    reviewingMembershipId.value = null
+  }
+}
+
+/* ------------------ 组织注册申请审批（ADR-035 · 系统级） ------------------ */
+
+const orgRegistrations = ref<OrganizationRegistrationApplication[]>([])
+const orgRegistrationsError = ref('')
+const orgRegReviewNotes = ref<Record<string, string>>({})
+const reviewingOrgRegId = ref<string | null>(null)
+
+async function loadOrganizationRegistrations(): Promise<void> {
+  if (!isSystemAdmin.value) return
+  orgRegistrationsError.value = ''
+  try {
+    orgRegistrations.value = await fetchOrganizationRegistrations()
+  } catch (error) {
+    orgRegistrationsError.value = messageOf(error, '组织注册申请暂时无法读取，请稍后重试。')
+  }
+}
+
+async function handleReviewOrgRegistration(
+  application: OrganizationRegistrationApplication,
+  decision: 'approve' | 'reject',
+): Promise<void> {
+  if (reviewingOrgRegId.value) return
+  reviewingOrgRegId.value = application.id
+  orgRegistrationsError.value = ''
+  try {
+    const note = orgRegReviewNotes.value[application.id] ?? ''
+    if (decision === 'approve') {
+      await approveOrganizationRegistration(application.id, note)
+    } else {
+      await rejectOrganizationRegistration(application.id, note)
+    }
+    delete orgRegReviewNotes.value[application.id]
+    await loadOrganizationRegistrations()
+  } catch (error) {
+    orgRegistrationsError.value = messageOf(error, '组织注册审批没有完成，请稍后重试。')
+  } finally {
+    reviewingOrgRegId.value = null
+  }
+}
 
 async function loadInvitations(organizationId: string): Promise<void> {
   // 只有学校管理员能读邀请列表；学生/教师连请求都不发，后端也不该收到。
@@ -199,10 +327,16 @@ async function load(): Promise<void> {
   errorMessage.value = ''
   hasNoOrganization.value = false
   try {
+    if (isSystemAdmin.value) {
+      await loadOrganizationRegistrations()
+    }
     const data = await fetchMyOrganization()
     overview.value = data
     await Promise.all([loadMembers(data.organization.id), loadAuditLogs(data.organization.id)])
-    await loadInvitations(data.organization.id)
+    await Promise.all([
+      loadInvitations(data.organization.id),
+      loadMembershipApplications(data.organization.id),
+    ])
   } catch (error) {
     if (isApiError(error) && error.status === 404) {
       hasNoOrganization.value = true
@@ -245,7 +379,62 @@ onMounted(load)
 
     <p v-if="loading" class="notice">正在读取组织信息…</p>
 
-    <template v-else-if="overview">
+    <section v-if="!loading && isSystemAdmin" class="card" data-testid="system-org-approvals">
+      <div class="card-head">
+        <h2>组织注册审批（系统管理员）</h2>
+        <span class="tag">系统级审批</span>
+      </div>
+      <p v-if="orgRegistrationsError" class="notice notice--error" role="alert">
+        {{ orgRegistrationsError }}
+      </p>
+      <ul v-else-if="orgRegistrations.length" class="approval-list">
+        <li v-for="item in orgRegistrations" :key="item.id" class="approval-item">
+          <div class="approval-main">
+            <div class="approval-head">
+              <strong>{{ item.organization_name }}</strong>
+              <span class="mono">{{ item.organization_code }}</span>
+              <span class="tag">{{ orgKindLabel(item.organization_kind) }}</span>
+              <span class="tag">{{ applicationStatusLabel(item.status) }}</span>
+            </div>
+            <p class="hint">
+              申请人：{{ item.applicant_username }}
+              <template v-if="item.applicant_email"> · {{ item.applicant_email }}</template>
+              <template v-if="item.applicant_phone"> · {{ item.applicant_phone }}</template>
+              · 提交于 {{ formatDateTimeMinute(item.created_at) }}
+            </p>
+            <p v-if="item.review_note" class="hint">审核意见：{{ item.review_note }}</p>
+          </div>
+          <div v-if="item.status === 'pending'" class="approval-actions">
+            <input
+              v-model="orgRegReviewNotes[item.id]"
+              class="input approval-note"
+              type="text"
+              maxlength="500"
+              placeholder="审核意见（选填）"
+            />
+            <button
+              class="button"
+              type="button"
+              :disabled="reviewingOrgRegId === item.id"
+              @click="handleReviewOrgRegistration(item, 'approve')"
+            >
+              通过
+            </button>
+            <button
+              class="button button--quiet"
+              type="button"
+              :disabled="reviewingOrgRegId === item.id"
+              @click="handleReviewOrgRegistration(item, 'reject')"
+            >
+              拒绝
+            </button>
+          </div>
+        </li>
+      </ul>
+      <p v-else class="empty">当前没有组织注册申请。</p>
+    </section>
+
+    <template v-if="!loading && overview">
       <section class="card">
         <div class="card-head">
           <h2>{{ overview.organization.name }}</h2>
@@ -304,6 +493,59 @@ onMounted(load)
           </tbody>
         </table>
         <p v-else class="empty">这个组织还没有成员。</p>
+      </section>
+
+      <section v-if="canManage" class="card" data-testid="org-membership-approvals">
+        <div class="card-head">
+          <h2>身份申请审批</h2>
+          <span class="tag">组织内审批</span>
+        </div>
+        <p v-if="membershipAppsError" class="notice notice--error" role="alert">
+          {{ membershipAppsError }}
+        </p>
+        <ul v-else-if="membershipApps.length" class="approval-list">
+          <li v-for="item in membershipApps" :key="item.id" class="approval-item">
+            <div class="approval-main">
+              <div class="approval-head">
+                <strong>{{ item.username }}</strong>
+                <span class="tag">申请身份：{{ roleLabel(item.requested_role) }}</span>
+                <span class="tag">{{ applicationStatusLabel(item.status) }}</span>
+              </div>
+              <p class="hint">
+                填写的组织名称：{{ item.submitted_organization_name }}（组织码：{{
+                  item.submitted_organization_code
+                }}） · 提交于 {{ formatDateTimeMinute(item.created_at) }}
+              </p>
+              <p v-if="item.review_note" class="hint">审核意见：{{ item.review_note }}</p>
+            </div>
+            <div v-if="item.status === 'pending'" class="approval-actions">
+              <input
+                v-model="membershipReviewNotes[item.id]"
+                class="input approval-note"
+                type="text"
+                maxlength="500"
+                placeholder="审核意见（选填）"
+              />
+              <button
+                class="button"
+                type="button"
+                :disabled="reviewingMembershipId === item.id"
+                @click="handleReviewMembership(item, 'approve')"
+              >
+                通过
+              </button>
+              <button
+                class="button button--quiet"
+                type="button"
+                :disabled="reviewingMembershipId === item.id"
+                @click="handleReviewMembership(item, 'reject')"
+              >
+                拒绝
+              </button>
+            </div>
+          </li>
+        </ul>
+        <p v-else class="empty">当前没有待审核的教师或学生身份申请。</p>
       </section>
 
       <section v-if="canManage" class="card">
@@ -375,7 +617,7 @@ onMounted(load)
       </section>
     </template>
 
-    <div v-else-if="hasNoOrganization" class="empty-state">
+    <div v-if="!loading && hasNoOrganization && !isSystemAdmin" class="empty-state">
       <p class="empty-title">你的账号还没有加入任何组织</p>
       <p class="empty-body">
         向学校管理员索取邀请码，填在下面即可加入；加入后这一页会显示成员与操作记录。
@@ -542,6 +784,18 @@ h1 { margin: 0; color: var(--ui-ink); font-size: var(--text-4xl); font-weight: 6
 }
 .invite-code { color: var(--ui-ink); font-size: var(--text-base); font-weight: 600; }
 .invite-redeemers { color: var(--theme-primary-strong); }
+.approval-list { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.approval-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-bottom: 1px solid var(--ui-border);
+  padding-bottom: 12px;
+}
+.approval-main { display: flex; flex-direction: column; gap: 4px; }
+.approval-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--text-md); }
+.approval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.approval-note { flex: 1 1 200px; }
 
 /* 窄屏自然堆叠：内缩收窄、表格可横向滚动（表格本身不能换行，压到 375 只能横滚）。 */
 @media (max-width: 760px) {
