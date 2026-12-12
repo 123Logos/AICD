@@ -63,6 +63,8 @@ TEACHER_TOOLS_API = ROOT / "app" / "api" / "v1" / "teacher_tools.py"
 DOCKERIGNORE = ROOT / ".dockerignore"
 ENV_EXAMPLE = ROOT / ".env.example"
 README = ROOT / "README.md"
+README_CN = ROOT / "README_CN.md"
+README_DOCS = (README, README_CN)
 
 #: 两份编排。负责人第 32 轮裁定「不能留一个同样会踩坑的开发版」，所以三件加固项
 #: （`TZ` / 禁用 worker 的 HTTP 健康检查 / 10 秒宽限）**两个文件都要过**。
@@ -338,33 +340,43 @@ def test_backend_image_grants_the_run_user_write_access_before_dropping_root() -
     )
 
 
-def test_readme_volume_section_matches_the_compose_mounts_and_the_image_uid() -> None:
-    """README 的赋权说明不能自己一套数字：卷名、容器路径、UID 全部来自编排与镜像。"""
-    readme = _text(README)
-    heading = re.search(r"^### \d+\. 卷权限.*$", readme, re.MULTILINE)
-    assert heading is not None, "README 的生产部署一节没有「卷权限」小节"
-    tail = re.search(r"^### \d+\. ", readme[heading.end() :], re.MULTILINE)
-    assert tail is not None
-    section = readme[heading.start() : heading.end() + tail.start()]
+@pytest.mark.parametrize("readme_path", README_DOCS, ids=lambda p: p.name)
+def test_readme_volume_section_matches_the_compose_mounts_and_the_image_uid(
+    readme_path: Path,
+) -> None:
+    """中英文 README 的卷权限说明不能与编排/镜像分叉：卷名、容器路径、UID 必须与真实配置一致。"""
+    readme = _text(readme_path)
+    heading = re.search(
+        r"^(#{2,4})\s+(?:\d+\.\s*)?(?:卷权限|Volume\s+[Pp]ermissions).*$",
+        readme,
+        re.MULTILINE,
+    )
+    assert heading is not None, f"{readme_path.name} 的生产部署说明缺少卷权限小节"
+    level = len(heading.group(1))
+    tail = re.search(rf"^#{{1,{level}}}\s+", readme[heading.end() :], re.MULTILINE)
+    section = (
+        readme[heading.start() : heading.end() + tail.start()]
+        if tail
+        else readme[heading.start() :]
+    )
 
-    uid = re.search(r"--uid (\d+)", _text(BACKEND_DOCKERFILE)).group(1)
-    # `(?:-\S+\s+)?` 是为了允许 `chown -R 10001:10001 …`：老卷里 root 建出来的子目录
-    # 必须递归改，非递归那条命令是我第 32 轮写漏的。
+    uid_match = re.search(r"--uid (\d+)", _text(BACKEND_DOCKERFILE))
+    assert uid_match is not None, "Dockerfile.backend 未声明 --uid"
+    uid = uid_match.group(1)
+    # `(?:-\S+\s+)?` 允许 `chown -R 10001:10001 …` 递归修正老卷属主。
     chown = re.search(r"chown (?:-\S+\s+)?(\d+):(\d+)([^\n]*)", section)
     assert chown is not None, (
-        f"README 没给出对已存在卷的 chown 命令（应为 chown {uid}:{uid} <挂载点>）"
+        f"{readme_path.name} 没给出对已存在卷的 chown 命令（应为 chown {uid}:{uid} <挂载点>）"
     )
     assert chown.group(1) == chown.group(2) == uid, (
-        f"README 里的属主 {chown.group(1)}:{chown.group(2)} 与镜像的 appuser uid={uid} 不一致"
+        f"{readme_path.name} 里的属主 {chown.group(1)}:{chown.group(2)} 与镜像的 appuser uid={uid} 不一致"
     )
     assert set(chown.group(3).replace('"', "").split()) == _task_volume_paths(), (
-        "README 的 chown 目标与编排的挂载点不是同一组目录"
+        f"{readme_path.name} 的 chown 目标与编排的挂载点不是同一组目录"
     )
 
     for volume in sorted(_task_volume_names()):
-        # 标题行必须点名这两条卷：只在下文某处提一次不算「说明到位」，
-        # 运维照着目录找小节时看到的就是这一行。
-        assert volume in heading.group(0), f"README 的卷权限小节标题没有提到 {volume} 卷"
+        assert volume in section, f"{readme_path.name} 的卷权限小节没有提到 {volume} 卷"
 
 
 # ------------------------------------------------------------------ 5. worker

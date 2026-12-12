@@ -1,3 +1,5 @@
+> **已归档历史交接记录（2026-11-04，于 2026-12-12 归档）**：原存放于 `thoughts/shared/handoffs/`，记录 CI 双端门禁与本地一键启动初版落地过程，仅作历史参考。
+
 ---
 date: 2026-11-04T20:03:51+08:00
 session_name: general
@@ -30,9 +32,9 @@ turn_span_id:
 
 ## Critical References
 
-- [AGENTS.md](file:///E:/AI%20Innovation%20Practice/AGENTS.md) — 工作合同；7.1/7.9 红线是本轮 Docker 定位的直接原因
-- [docs/adr/ADR-008-docker-configs-unverified.md](file:///E:/AI%20Innovation%20Practice/docs/adr/ADR-008-docker-configs-unverified.md) — Docker 为何以「未验证资产」入库
-- [.github/workflows/ci.yml](file:///E:/AI%20Innovation%20Practice/.github/workflows/ci.yml) — 唯一的 CI 定义
+- [AGENTS.md](../../AGENTS.md) — 工作合同；7.1/7.9 红线是本轮 Docker 定位的直接原因
+- [docs/adr/ADR-008-docker-configs-unverified.md](../adr/ADR-008-docker-configs-unverified.md) — Docker 为何以「未验证资产」入库
+- [.github/workflows/ci.yml](../../.github/workflows/ci.yml) — 唯一的 CI 定义
 
 ## Recent changes
 

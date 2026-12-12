@@ -1,3 +1,5 @@
+> **已归档历史文档（2026-12-12 归档）**：本文件为 Phase 2 需求复核历史记录，当前状态请见 [`../PROJECT_STATUS.md`](../PROJECT_STATUS.md)，后续规划请见 [`../ROADMAP.md`](../ROADMAP.md)。
+
 # Phase 2 需求池
 
 > 本文件记录 Phase 1（MVP）评估后认为有价值、但超出 Phase 1 范围或暂不紧急的条目，
@@ -10,7 +12,7 @@
 > - 维护规则：新增条目请写清「现状 → 需求 → 验收标准」，避免只有一句口号。
 >   复核时**不要删掉当初的观察**，它记录了当时的判断依据；补一行「现状（2026-11-07 复核）」即可。
 >
-> 最后更新：2026-11-07（逐条对代码复核）；2026-11-15 只加本行阅读前提，不重述过程。**这份需求池的后续交付已由 [`ROADMAP.md`](ROADMAP.md) 的批次编号承接**（B1–B11 / F1a–F7 + UI 收尾第 20–22 轮），所以下面打勾的条目是当时的账，**「还没做」的那几条要看 ROADMAP §0b 与 `PROJECT_STATUS.md` §4 才算数**——尤其是「导入外部 PDF 简历」这类至今仍未实现的，别在这里划掉。
+> 最后更新：2026-11-07（逐条对代码复核）；2026-11-15 只加本行阅读前提，不重述过程。**这份需求池的后续交付已由 [`ROADMAP.md`](../ROADMAP.md) 的批次编号承接**（B1–B11 / F1a–F7 + UI 收尾第 20–22 轮），所以下面打勾的条目是当时的账，**「还没做」的那几条要看 ROADMAP §0b 与 `PROJECT_STATUS.md` §4 才算数**——尤其是「导入外部 PDF 简历」这类至今仍未实现的，别在这里划掉。
 
 ---
 
@@ -113,7 +115,7 @@
 
 ## 三、技术架构与规范（优先级：低，持续改进）
 
-- [x] **接入真实的 AI 大模型**（2026-11-04 完成，见 [ADR-009](adr/ADR-009-deepseek-byok-nonstream.md)）
+- [x] **接入真实的 AI 大模型**（2026-11-04 完成，见 [ADR-009](../adr/ADR-009-deepseek-byok-nonstream.md)）
   - 现状：文案润色走真实 DeepSeek `deepseek-flash`（BYOK：用户自带 Key，服务端不落库、不写日志、
     非流式、thinking 关闭、30 秒预算、`max_retries=0`）；**排版仍由 `TemplateResumeGenerator` 负责**，
     模型只产出经历文案与技能排序的 JSON，服务层按四条合并规则回贴后套模板——这样 `v-html` 注入路径上
@@ -162,7 +164,7 @@
     如果口径要求的是「机器强制的 PR 闸门」，那这半条还没满足，需要人类负责人在仓库设置里开保护。
   - **2026-11-07 复核（上一段的「没有配置」已过期）**：人类负责人把配置方式交给我
     （原话「使用你建议的API建保护分支那套方案配置」），已用 rulesets API 建成并逐字段读回，
-    ruleset `26754995`、`enforcement: active`、作用于 `~DEFAULT_BRANCH`：PR 必需、状态检查 context `test` 必需
+    ruleset `<ruleset-id>`、`enforcement: active`、作用于 `~DEFAULT_BRANCH`：PR 必需、状态检查 context `test` 必需
     且 `strict_required_status_checks_policy: true`、只允许 merge commit、分支禁删禁 force push。
     全字段与实现细节见 `docs/DEVELOPMENT.md` §10.0。
     **两个仍然成立的缺口**：① `required_approving_review_count` 是 **0**，即「必须 review」这半条
@@ -187,7 +189,7 @@
    其中第 3 项「纸面回写」此前**只有手动步骤**，按本文件开头那条规则本来不该勾选，
    本轮补了 `ResumePreview.spec.ts` 之后才成立。
 2. **满足（字面口径）**：2026-11-07 起仓库改用 PR 合入，PR #1 / PR #2 的 CI 均真实跑绿，
-   原始输出见 §三 第 8 条。分支保护那半条同日由 ruleset `26754995` 落地（PR 必需 + `test` 检查必需且严格）；
+   原始输出见 §三 第 8 条。分支保护那半条同日由 ruleset `<ruleset-id>` 落地（PR 必需 + `test` 检查必需且严格）；
    「必须 review」仍是 `required_approving_review_count: 0`，且管理员保留 `always` 绕过——
    两条都是显式选择而非未配置，理由与字段见 §三 第 8 条与 `docs/DEVELOPMENT.md` §10.0。
 3. **满足**：2026-11-07 人类负责人宣布 5 名真实用户测试完成（在另一套数据库上进行，数据已归档，

@@ -1,9 +1,8 @@
 # 前端设计守则（FRONTEND DESIGN GUIDELINES）
 
-- 版本：v1.4（2026-11-15 刷新：UI 收尾第 20 / 21 / 22 轮（PR #43 / #44 / #45）入账——导航与顶栏合成一个 sticky 外框、外框高度改为实测、导航显隐手动、说明性小字一律不上屏（C5 扩写）、表单排布规范统一。v1.1 = 2026-11-09 第二轮，批次编号权威已移交给 `docs/ROADMAP.md`）
-- 适用范围：`frontend/src/**` 的一切用户可见物，以及**任何会出现在用户屏幕上的后端字符串**（错误信封的 `message`、校验提示、AI 文案）。
-- 状态：**规范文档**。§9 逐条标了哪些已有机械闸、哪些目前只靠评审——没有闸的条款我不假装它被遵守。**现状列里那些 `file:line` 锚点会随代码位移而失真**，本轮起：能写成 `path::symbol` 的写符号，只剩历史价值的行号一律删掉并注明「本列不再维护行号」（`AGENTS.md` §7.1 同一条理由：文档的完备不能代替行为的验证）。
-- 与 `AGENTS.md` 的关系：本文件优先级低于 `AGENTS.md`，高于 `docs/DEVELOPMENT.md`；它不新增任何"设计愿景"，只把**已经在代码里成立的做法**和**老板已经下过的裁定**收敛成可判定的条款。每条都带今天的违例（§10）或既有实现（file:line），凭空立不起的规则不写。**批次编号与顺序的唯一来源是 `docs/ROADMAP.md`：本文件定义判据，不定义批次。**
+- **权威职责**：定义 `frontend/src/**` 一切用户可见物（文案 C / 视觉 V / 动效 M / 布局 L / 表单 F / 状态 S / 令牌 T / 可测性 R）以及面向用户的后端错误文案规范与六道机械门禁（G1–G6）。
+- **定位说明**：本文件聚焦设计与交互判据；项目总体工作章程见 [`AGENTS.md`](../AGENTS.md)，Beta 当前状态见 [`PROJECT_STATUS.md`](PROJECT_STATUS.md)，后续排期见 [`ROADMAP.md`](ROADMAP.md)，MVP 阶段的历史批次与裁定记录已归档至 [`archive/ROADMAP_HISTORY_MVP.md`](archive/ROADMAP_HISTORY_MVP.md)。
+- **代码引用原则**：优先使用 `path::symbol` 符号锚点而非易漂移行号；§11 规划期资产登记表与 `scripts/check_route_reachability.py`（G5）联动。
 
 ---
 
