@@ -160,6 +160,9 @@ APP_TABLES = (
     # 是子表 → 父表（见上方删除顺序的说明）。
     "interview_turns",
     "interview_sessions",
+    # ADR-035：两张审批表外键指向 users / organizations，必须排在两者之前清。
+    "organization_membership_applications",
+    "organization_registration_applications",
     # B6（ADR-023）：邀请表外键指向 organizations / users，必须排在两者之前清。
     "organization_invitations",
     "skill_aliases",

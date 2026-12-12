@@ -62,12 +62,26 @@ export interface TokenResponse {
  * 后端 `extra="forbid"` 会对它们直接 422。注册产出的是散人，
  * 身份只能由邀请码在加入组织时给定。
  */
+/** 可选注册身份（ADR-035）。留空时完全沿用普通注册流程。 */
+export type RegistrationIdentity = 'student' | 'teacher' | 'organization'
+
+export type OrganizationKind = 'school' | 'college' | 'company'
+
 export interface RegisterRequest {
   username: string
   password: string
   email?: string | null
   /** 可空；填了就是登录标识之一（后端归一为 11 位数字后唯一）。 */
   phone?: string | null
+  identity?: RegistrationIdentity | null
+  organization_name?: string | null
+  organization_code?: string | null
+  organization_kind?: OrganizationKind | null
+}
+
+export interface ChangePasswordRequest {
+  current_password: string
+  new_password: string
 }
 
 /**
@@ -84,10 +98,14 @@ export interface LoginRequest {
 
 export interface RegisterResponse {
   user: UserRead
+  account_status?: 'active' | 'pending_org_approval' | 'pending_system_approval' | 'rejected'
+  approval_required?: boolean
+  organization?: OrganizationBrief | null
+  message?: string | null
 }
 
 /** 账号在组织里的角色（后端 `app/core/permissions.py::UserRole`）。 */
-export type UserRole = 'student' | 'teacher' | 'school_admin' | 'platform_admin'
+export type UserRole = 'student' | 'teacher' | 'school_admin' | 'platform_admin' | 'system_admin'
 
 /** 后端 `OrganizationBrief`：只给「我是谁的下属」必须的三格。 */
 export interface OrganizationBrief {
@@ -110,6 +128,43 @@ export interface MeResponse {
   role?: UserRole
   organization?: OrganizationBrief | null
   permissions?: string[]
+  must_change_password?: boolean
+}
+
+export type ApplicationStatus = 'pending' | 'approved' | 'rejected'
+
+export interface MembershipApplication {
+  id: string
+  user_id: string
+  username: string
+  email: string | null
+  phone: string | null
+  organization_id: string
+  requested_role: 'student' | 'teacher'
+  submitted_organization_code: string
+  submitted_organization_name: string
+  status: ApplicationStatus
+  review_note: string | null
+  reviewer_username: string | null
+  reviewed_at: string | null
+  created_at: string
+}
+
+export interface OrganizationRegistrationApplication {
+  id: string
+  applicant_user_id: string
+  applicant_username: string
+  applicant_email: string | null
+  applicant_phone: string | null
+  organization_name: string
+  organization_code: string
+  organization_kind: OrganizationKind
+  status: ApplicationStatus
+  created_organization_id: string | null
+  review_note: string | null
+  reviewer_username: string | null
+  reviewed_at: string | null
+  created_at: string
 }
 
 /** `GET /organizations/me` 的 `data`。 */

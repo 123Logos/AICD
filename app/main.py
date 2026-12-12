@@ -29,6 +29,8 @@ from app.core.error_messages import (
 from app.core.errors import error_response
 from app.core.rate_limit import limiter
 from app.integrations.task_runtime import reset_task_runtime
+from app.services.auth_service import AccountApplicationRejectedError
+from app.services.dependencies import bootstrap_initial_system_admin
 from app.services.inline_runtime import reset_inline_task_runtime
 from app.services.resume_import import PdfImportError
 from app.services.resume_service import (
@@ -161,6 +163,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
                 check_migration_state(connection, settings)
         finally:
             engine.dispose()
+        if settings.environment.strip().lower() != "test":
+            try:
+                bootstrap_initial_system_admin(settings)
+            except SQLAlchemyError as error:
+                logger.warning("初始化系统管理员跳过（数据库尚未就绪或未迁移）：%s", error)
     _log_task_runtime(settings)
     try:
         yield
@@ -379,6 +386,19 @@ def create_app() -> FastAPI:
                 "本次请求未被保存，您的资料不受影响。请稍后重试。",
                 retryable=True,
             ),
+        )
+
+    @app.exception_handler(AccountApplicationRejectedError)
+    async def account_application_rejected(
+        request: Request, exc: AccountApplicationRejectedError
+    ) -> JSONResponse:
+        """账号申请被拒绝时的统一 403 响应（ADR-035）：带出管理员审核原因（如有）。"""
+        base = str(ErrorMessage.ACCOUNT_APPLICATION_REJECTED)
+        message = f"{base}原因：{exc.review_note}" if exc.review_note else base
+        details = {"review_note": exc.review_note} if exc.review_note else None
+        return JSONResponse(
+            status_code=403,
+            content=error_response(request, "ACCOUNT_REJECTED", message, details=details),
         )
 
     @app.exception_handler(PdfImportError)

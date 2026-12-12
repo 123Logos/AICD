@@ -29,6 +29,7 @@ class UserRole(StrEnum):
     TEACHER = "teacher"
     SCHOOL_ADMIN = "school_admin"
     PLATFORM_ADMIN = "platform_admin"
+    SYSTEM_ADMIN = "system_admin"
 
 
 #: 自助注册允许声明的角色：**没有**。批次 B6 收口（`ADR-025` §1.1）把注册请求体里的
@@ -53,6 +54,10 @@ JOB_REVIEW = "job:review"
 INTERVIEW_OWN = "interview:own"
 ORG_MEMBER_READ = "org:member:read"
 ORG_MEMBER_MANAGE = "org:member:manage"
+#: ADR-035：组织管理员审批本组织教师/学生身份申请。
+ORG_APPLICATION_REVIEW = "org:application:review"
+#: ADR-035：系统管理员审批新组织注册申请（与组织管理员权限严格隔离）。
+SYSTEM_ORG_APPROVE = "system:org:approve"
 AUDIT_READ = "audit:read"
 #: 批次 B10a / B10b（`ADR-029` §2.1）：教师端看板与简历下载/导出。
 #: 两项都**不给学生**——看板读的是全班聚合数据，下载会产出可带走的简历文件。
@@ -88,10 +93,15 @@ _TEACHER_PERMISSIONS: frozenset[str] = _STUDENT_PERMISSIONS | {
 ROLE_PERMISSIONS: dict[UserRole, frozenset[str]] = {
     UserRole.STUDENT: _STUDENT_PERMISSIONS,
     UserRole.TEACHER: _TEACHER_PERMISSIONS,
-    UserRole.SCHOOL_ADMIN: _TEACHER_PERMISSIONS | {ORG_MEMBER_MANAGE, AUDIT_READ},
+    UserRole.SCHOOL_ADMIN: _TEACHER_PERMISSIONS
+    | {ORG_MEMBER_MANAGE, AUDIT_READ, ORG_APPLICATION_REVIEW},
     # 平台管理员的可见面比校长更宽（跨组织审计），但**不含**读写学生简历原文——
     # PRD §3 写的是「不得默认查看学生私密原文」，这条红线不因为角色高就消失。
-    UserRole.PLATFORM_ADMIN: _TEACHER_PERMISSIONS | {ORG_MEMBER_MANAGE, AUDIT_READ},
+    UserRole.PLATFORM_ADMIN: _TEACHER_PERMISSIONS
+    | {ORG_MEMBER_MANAGE, AUDIT_READ, SYSTEM_ORG_APPROVE},
+    # ADR-035：系统管理员负责审批组织注册与系统级管理，不拥有越权代审其他组织内部成员申请的特权。
+    UserRole.SYSTEM_ADMIN: _TEACHER_PERMISSIONS
+    | {ORG_MEMBER_MANAGE, AUDIT_READ, SYSTEM_ORG_APPROVE},
 }
 
 

@@ -9,6 +9,7 @@
 import { http, requestLogout, requestTokenRefresh, unwrap } from './client'
 import type {
   ApiSuccess,
+  ChangePasswordRequest,
   LoginRequest,
   MeResponse,
   RegisterRequest,
@@ -17,10 +18,15 @@ import type {
   UserRead,
 } from './types'
 
-/** `POST /api/v1/auth/register` → 201，返回创建出来的用户（不含密码哈希）。 */
-export async function register(payload: RegisterRequest): Promise<UserRead> {
+/** `POST /api/v1/auth/register` → 201，返回创建结果与是否需要审核。 */
+export async function register(payload: RegisterRequest): Promise<RegisterResponse> {
   const response = await http.post<ApiSuccess<RegisterResponse>>('/auth/register', payload)
-  return unwrap(response).user
+  return unwrap(response)
+}
+
+/** `POST /api/v1/auth/password` → 204，修改密码并撤销所有既有会话。 */
+export async function changePassword(payload: ChangePasswordRequest): Promise<void> {
+  await http.post('/auth/password', payload)
 }
 
 /** `POST /api/v1/auth/login` → 200，返回 access + refresh 双 Token。 */

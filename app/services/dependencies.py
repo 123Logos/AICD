@@ -22,7 +22,7 @@ from app.core.action_gate import (
     OrganizationAction,
     require_organization,
 )
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.error_messages import ErrorMessage
 from app.core.teacher_tools_rules import teacher_audit_detail
 from app.integrations.copy_writer import DeepSeekCopyWriter
@@ -35,6 +35,7 @@ from app.integrations.resume_generator import TemplateResumeGenerator
 from app.integrations.resume_structurer import DeepSeekResumeStructurer
 from app.integrations.skill_extractor import DeepSeekJobSkillExtractor
 from app.integrations.task_runtime import TaskRuntime, get_task_runtime
+from app.repositories.approval_repository import ApprovalRepository
 from app.repositories.assessment_repository import AssessmentRepository
 from app.repositories.audit_log_repository import AuditAction, AuditLogRepository, AuditResult
 from app.repositories.interview_repository import InterviewRepository
@@ -63,6 +64,7 @@ from app.services.organization_service import OrganizationService
 from app.services.profile_service import ProfileService
 from app.services.resume_import import ResumePdfImportService
 from app.services.resume_service import ResumeService
+from app.services.system_admin_service import SystemAdminService, ensure_initial_system_admin
 from app.services.task_service import TaskService
 from app.services.teacher_tools_service import TeacherToolsService
 
@@ -80,7 +82,7 @@ def get_auth_service() -> Iterator[AuthService]:
 def _build_auth_service(session: Session) -> AuthService:
     """一处装配，两个入口共用（`get_auth_service` 与 `_context_from_request`）。
 
-    注入口径必须只有一个：注册那笔要「用户 + 成员关系 + 审计」同事务，
+    注入口径必须只有一个：注册那笔要「用户 + 成员关系/审批 + 审计」同事务，
     任何一处漏装一个仓储，都会变成一个静默的「没有记审计」。
     """
     return AuthService(
@@ -88,6 +90,7 @@ def _build_auth_service(session: Session) -> AuthService:
         RefreshTokenRepository(session),
         OrganizationRepository(session),
         AuditLogRepository(session),
+        ApprovalRepository(session),
     )
 
 
@@ -213,13 +216,34 @@ def get_profile_service() -> Iterator[ProfileService]:
 
 
 def get_organization_service() -> Iterator[OrganizationService]:
-    """组织服务：组织仓储 + 审计仓储共享同一个 session。
+    """组织服务：组织仓储 + 审计仓储 + 审批仓储 + 用户仓储共享同一个 session。
 
-    两者必须同 session：改角色与写审计要在一次提交里（`ADR-021` §2.5），
-    分两个 session 就会出现「角色改了、审计没写」的窗口。
+    必须同 session：改角色 / 审批通过与写审计要在一次提交里（`ADR-021` §2.5 / `ADR-035`）。
     """
     with session_scope() as session:
-        yield OrganizationService(OrganizationRepository(session), AuditLogRepository(session))
+        yield OrganizationService(
+            OrganizationRepository(session),
+            AuditLogRepository(session),
+            ApprovalRepository(session),
+            UserRepository(session),
+        )
+
+
+def get_system_admin_service() -> Iterator[SystemAdminService]:
+    """系统管理服务（ADR-035）：组织注册审批与组织/管理员创建同事务提交。"""
+    with session_scope() as session:
+        yield SystemAdminService(
+            ApprovalRepository(session),
+            OrganizationRepository(session),
+            UserRepository(session),
+            AuditLogRepository(session),
+        )
+
+
+def bootstrap_initial_system_admin(settings: Settings) -> bool:
+    """应用启动或运维脚本调用的唯一系统管理员引导入口（ADR-035，幂等）。"""
+    with session_scope() as session:
+        return ensure_initial_system_admin(UserRepository(session), settings)
 
 
 def get_invitation_service() -> Iterator[InvitationService]:

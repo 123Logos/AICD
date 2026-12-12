@@ -8,9 +8,10 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
+from enum import StrEnum
 from uuid import uuid4
 
-from sqlalchemy import DateTime, String, create_engine, select
+from sqlalchemy import Boolean, DateTime, String, create_engine, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -20,6 +21,15 @@ from app.core.datetime_display import utc_now
 
 class Base(DeclarativeBase):
     """T7.1 只映射 `users`；其他表仍由 Alembic 迁移维护。"""
+
+
+class AccountStatus(StrEnum):
+    """账号状态（ADR-035）：区分正常账号、两类待审核账号与已拒绝账号。"""
+
+    ACTIVE = "active"
+    PENDING_ORG_APPROVAL = "pending_org_approval"
+    PENDING_SYSTEM_APPROVAL = "pending_system_approval"
+    REJECTED = "rejected"
 
 
 class User(Base):
@@ -32,6 +42,11 @@ class User(Base):
     #: 可空：存量账号都没有，登录标识的**第一个**仍然是用户名。
     phone: Mapped[str | None] = mapped_column(String(20), unique=True, nullable=True)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    account_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=AccountStatus.ACTIVE
+    )
+    is_system_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    must_change_password: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 
@@ -95,6 +110,9 @@ class UserRepository:
         email: str | None = None,
         phone: str | None = None,
         *,
+        account_status: str = AccountStatus.ACTIVE,
+        is_system_admin: bool = False,
+        must_change_password: bool = False,
         commit: bool = True,
     ) -> User:
         """建用户。
@@ -109,6 +127,9 @@ class UserRepository:
             email=email,
             phone=phone,
             password_hash=password_hash,
+            account_status=account_status,
+            is_system_admin=is_system_admin,
+            must_change_password=must_change_password,
             created_at=now,
             updated_at=now,
         )
@@ -148,12 +169,20 @@ class UserRepository:
         return self._session.get(User, user_id)
 
     def update_password(self, user: User, password_hash: str) -> None:
-        """改密：只写哈希与 `updated_at`，**不提交**。
+        """改密：写新哈希、清首次改密标记与 `updated_at`，**不提交**。
 
         提交点由服务层掌握：改密要「换哈希 + 撤销全部 refresh token + 写审计」
         三件事同生共死（`ADR-025` §2.4）。这里若自己 commit，
         中途失败就会留下「密码换了、别处会话还活着」的半截状态。
         """
         user.password_hash = password_hash
+        user.must_change_password = False
         user.updated_at = utc_now()
         self._session.flush()
+
+    def set_account_status(self, user: User, status: str) -> User:
+        """更新账号状态（审批通过或拒绝），不提交，由服务层统一提交。"""
+        user.account_status = status
+        user.updated_at = utc_now()
+        self._session.flush()
+        return user

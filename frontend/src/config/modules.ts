@@ -70,7 +70,12 @@ export interface AppModule {
  * 它与 `app/core/permissions.py::ROLE_PERMISSIONS` 里拿到 `dashboard:read` 的那三支同源，
  * `platform_admin` 由运维在库里授予，不给它任何入口会让它登录后面对一条空白导航。
  */
-export const STAFF_ROLES: readonly UserRole[] = ['teacher', 'school_admin', 'platform_admin']
+export const STAFF_ROLES: readonly UserRole[] = [
+  'teacher',
+  'school_admin',
+  'platform_admin',
+  'system_admin',
+]
 
 /** 全部登录角色（学生 + 教师侧三支）。 */
 export const ALL_LOGGED_IN_ROLES: readonly UserRole[] = ['student', ...STAFF_ROLES]

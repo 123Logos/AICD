@@ -53,6 +53,13 @@ class AuditAction(StrEnum):
     # 它写的是**别人的档案**，所以「谁在什么时候替谁作证」必须有账——
     # 这条与 `resume.export_pdf` 是同一族「教师动作」，共用一张表。
     SKILL_TEACHER_CONFIRM = "skill.teacher_confirm"
+    # ADR-035：可选组织身份申请与组织注册申请的提交、通过、拒绝。
+    MEMBERSHIP_APPLICATION_CREATE = "membership_application.create"
+    MEMBERSHIP_APPLICATION_APPROVE = "membership_application.approve"
+    MEMBERSHIP_APPLICATION_REJECT = "membership_application.reject"
+    ORG_REGISTRATION_CREATE = "org_registration.create"
+    ORG_REGISTRATION_APPROVE = "org_registration.approve"
+    ORG_REGISTRATION_REJECT = "org_registration.reject"
 
 
 class AuditResult(StrEnum):

@@ -23,6 +23,7 @@
    按形状先判邮箱会让这个人从上线那天起再也登不进来。
 """
 
+import json
 from dataclasses import dataclass
 from datetime import datetime
 from typing import NoReturn
@@ -31,6 +32,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.config import get_settings
 from app.core.datetime_display import utc_now
+from app.core.error_messages import ErrorMessage
 from app.core.permissions import UserRole, permissions_for
 from app.core.security import (
     REFRESH_TOKEN_TYPE,
@@ -43,16 +45,18 @@ from app.core.security import (
     token_hash,
     verify_password,
 )
+from app.repositories.approval_repository import ApprovalRepository
 from app.repositories.audit_log_repository import AuditAction, AuditLogRepository
-from app.repositories.organization_repository import OrganizationRepository
+from app.repositories.organization_repository import OrganizationRepository, normalize_code
 from app.repositories.refresh_token_repository import RefreshToken, RefreshTokenRepository
-from app.repositories.user_repository import User, UserRepository
+from app.repositories.user_repository import AccountStatus, User, UserRepository
 from app.schemas.auth import (
     ChangePasswordRequest,
     CurrentUserData,
     LoginRequest,
     OrganizationBrief,
     RegisterRequest,
+    RegisterResponseData,
     TokenResponse,
     UserRead,
     normalize_phone,
@@ -96,6 +100,34 @@ class PasswordUnchangedError(AuthError):
     """新密码与旧密码相同（`ADR-025` §2.4）：「改密成功但没改」是最坏的一种成功。"""
 
 
+class OrganizationCodeNotFoundError(AuthError):
+    """教师/学生注册时填写的组织码不存在，禁止提交申请（ADR-035）。"""
+
+
+class OrganizationCodeAlreadyExistsError(AuthError):
+    """组织注册申请填写的组织码已被正式组织占用（ADR-035）。"""
+
+
+class OrganizationCodePendingError(AuthError):
+    """组织注册申请填写的组织码已有待审核申请（ADR-035）。"""
+
+
+class AccountPendingOrgApprovalError(AuthError):
+    """账号的组织身份申请正在等待组织管理员审批（ADR-035）。"""
+
+
+class AccountPendingSystemApprovalError(AuthError):
+    """账号的组织注册申请正在等待系统管理员审批（ADR-035）。"""
+
+
+class AccountApplicationRejectedError(AuthError):
+    """账号的注册申请已被管理员拒绝（ADR-035）。"""
+
+    def __init__(self, review_note: str | None = None) -> None:
+        self.review_note = review_note
+        super().__init__(review_note or "application rejected")
+
+
 @dataclass(frozen=True)
 class CurrentUserContext:
     """一次请求里的「我是谁 + 我在哪个组织 + 我能做什么」。
@@ -109,6 +141,7 @@ class CurrentUserContext:
     role: UserRole
     organization: OrganizationBrief | None
     permissions: list[str]
+    must_change_password: bool = False
 
     def to_response_data(self) -> CurrentUserData:
         return CurrentUserData(
@@ -116,6 +149,7 @@ class CurrentUserContext:
             role=self.role,
             organization=self.organization,
             permissions=self.permissions,
+            must_change_password=self.must_change_password,
         )
 
 
@@ -126,25 +160,54 @@ class AuthService:
         refresh_tokens: RefreshTokenRepository,
         organizations: OrganizationRepository,
         audit: AuditLogRepository,
+        approvals: ApprovalRepository | None = None,
     ) -> None:
         self._repository = repository
         self._refresh_tokens = refresh_tokens
         self._organizations = organizations
         self._audit = audit
+        self._approvals = approvals
 
-    def register(self, payload: RegisterRequest, *, ip: str | None = None) -> UserRead:
-        """注册：**只建账号**，不建任何组织关系（`ADR-025` §1.1）。
+    def register(self, payload: RegisterRequest, *, ip: str | None = None) -> RegisterResponseData:
+        """注册（ADR-025 + ADR-035）：
 
-        归一化必须发生在任何读写之前：查重和落库都用同一个值，
-        否则会先按原样查不到、再按原样插进一条大写记录。
-
-        三件事同生共死（`ADR-021` §2.5）：用户行 + 注册审计 + 提交点。
-        `commit=False` 让提交留在本方法末尾，任何一步抛异常都由 `session_scope`
-        整体回滚——包括「审计没写进去」这种最容易被忽略的半截状态。
+        - `identity is None`：完全沿用原普通注册逻辑，直接创建普通活跃账号；
+        - `identity in ('student', 'teacher')`：严格以组织码查找组织——
+          不存在则拒绝提交；名称匹配直接注册并入组；名称不匹配则挂起账号并提交给组织码对应组织审批；
+        - `identity == 'organization'`：创建待系统管理员审批的组织注册申请，审批前不可登录。
         """
         username = payload.username.strip().lower()
-        if self._repository.get_by_username(username) is not None:
-            raise UsernameAlreadyExistsError(username)
+        self._check_existing_identifiers(username, payload.email, payload.phone)
+
+        if payload.identity is None:
+            return self._register_plain(payload, username=username, ip=ip)
+        if payload.identity in ("student", "teacher"):
+            return self._register_member_identity(payload, username=username, ip=ip)
+        return self._register_organization_applicant(payload, username=username, ip=ip)
+
+    def _check_existing_identifiers(
+        self, username: str, email: str | None, phone: str | None
+    ) -> None:
+        """查重（用户名 / 邮箱 / 手机号）：若命中待审核账号，返回明确待审核提示且不重复创建。"""
+        checks: list[tuple[User | None, type[AuthError], str]] = [
+            (self._repository.get_by_username(username), UsernameAlreadyExistsError, username),
+        ]
+        if email is not None:
+            checks.append((self._repository.get_by_email(email), EmailAlreadyExistsError, email))
+        if phone is not None:
+            checks.append((self._repository.get_by_phone(phone), PhoneAlreadyExistsError, phone))
+        for existing, conflict_exc, value in checks:
+            if existing is None:
+                continue
+            if existing.account_status == AccountStatus.PENDING_ORG_APPROVAL:
+                raise AccountPendingOrgApprovalError(existing.username)
+            if existing.account_status == AccountStatus.PENDING_SYSTEM_APPROVAL:
+                raise AccountPendingSystemApprovalError(existing.username)
+            raise conflict_exc(value)
+
+    def _register_plain(
+        self, payload: RegisterRequest, *, username: str, ip: str | None
+    ) -> RegisterResponseData:
         password_hash = hash_password(payload.password)
         try:
             user = self._repository.create_user(
@@ -152,11 +215,9 @@ class AuthService:
                 password_hash=password_hash,
                 email=payload.email,
                 phone=payload.phone,
+                account_status=AccountStatus.ACTIVE,
                 commit=False,
             )
-            # 注册不再产生任何角色：`role="student"` 在这里不是「授予」，而是
-            # 「还没有组织关系」时 `/auth/me` 的既定口径（见 `get_current_context`）。
-            # 把它写进 detail 会让人以为注册时给过一个角色。
             self._audit.record(
                 action=AuditAction.USER_REGISTER,
                 actor_user_id=user.id,
@@ -169,15 +230,226 @@ class AuthService:
             self._repository.commit()
         except IntegrityError as error:
             self._raise_conflict(error)
-        return UserRead.model_validate(user)
+        return RegisterResponseData(
+            user=UserRead.model_validate(user),
+            account_status=AccountStatus.ACTIVE,
+            approval_required=False,
+        )
+
+    def _register_member_identity(
+        self, payload: RegisterRequest, *, username: str, ip: str | None
+    ) -> RegisterResponseData:
+        assert payload.identity in ("student", "teacher")
+        assert payload.organization_code is not None
+        assert payload.organization_name is not None
+        normalized_code = normalize_code(payload.organization_code)
+        submitted_name = payload.organization_name.strip()
+
+        # 核心规则：始终仅按组织码查找组织，绝不按填写的组织名称查找其他组织。
+        organization = self._organizations.get_by_code(normalized_code)
+        if organization is None:
+            raise OrganizationCodeNotFoundError(normalized_code)
+
+        password_hash = hash_password(payload.password)
+        name_matches = organization.name.strip() == submitted_name
+        if name_matches:
+            try:
+                user = self._repository.create_user(
+                    username=username,
+                    password_hash=password_hash,
+                    email=payload.email,
+                    phone=payload.phone,
+                    account_status=AccountStatus.ACTIVE,
+                    commit=False,
+                )
+                self._organizations.add_member(
+                    organization_id=organization.id,
+                    user_id=user.id,
+                    role=payload.identity,
+                )
+                self._audit.record(
+                    action=AuditAction.USER_REGISTER,
+                    actor_user_id=user.id,
+                    organization_id=organization.id,
+                    target_type="user",
+                    target_id=user.id,
+                    detail=json.dumps(
+                        {"organization": organization.code, "identity": payload.identity},
+                        ensure_ascii=False,
+                    ),
+                    ip=ip,
+                )
+                self._audit.record(
+                    action=AuditAction.MEMBER_JOIN,
+                    actor_user_id=user.id,
+                    organization_id=organization.id,
+                    target_type="user",
+                    target_id=user.id,
+                    detail=json.dumps(
+                        {"role": payload.identity, "source": "registration_direct"},
+                        ensure_ascii=False,
+                    ),
+                    ip=ip,
+                )
+                self._repository.commit()
+            except IntegrityError as error:
+                self._raise_conflict(error)
+            return RegisterResponseData(
+                user=UserRead.model_validate(user),
+                account_status=AccountStatus.ACTIVE,
+                approval_required=False,
+                organization=OrganizationBrief.model_validate(organization),
+            )
+
+        if self._approvals is None:
+            raise RuntimeError("approval repository is required for pending applications")
+        try:
+            user = self._repository.create_user(
+                username=username,
+                password_hash=password_hash,
+                email=payload.email,
+                phone=payload.phone,
+                account_status=AccountStatus.PENDING_ORG_APPROVAL,
+                commit=False,
+            )
+            application = self._approvals.create_membership_application(
+                user_id=user.id,
+                organization_id=organization.id,
+                requested_role=payload.identity,
+                submitted_organization_code=normalized_code,
+                submitted_organization_name=submitted_name,
+            )
+            self._audit.record(
+                action=AuditAction.USER_REGISTER,
+                actor_user_id=user.id,
+                organization_id=organization.id,
+                target_type="user",
+                target_id=user.id,
+                detail=json.dumps(
+                    {
+                        "organization": organization.code,
+                        "identity": payload.identity,
+                        "status": AccountStatus.PENDING_ORG_APPROVAL,
+                    },
+                    ensure_ascii=False,
+                ),
+                ip=ip,
+            )
+            self._audit.record(
+                action=AuditAction.MEMBERSHIP_APPLICATION_CREATE,
+                actor_user_id=user.id,
+                organization_id=organization.id,
+                target_type="membership_application",
+                target_id=application.id,
+                detail=json.dumps(
+                    {
+                        "requested_role": payload.identity,
+                        "submitted_organization_name": submitted_name,
+                    },
+                    ensure_ascii=False,
+                ),
+                ip=ip,
+            )
+            self._repository.commit()
+        except IntegrityError as error:
+            self._raise_conflict(error)
+        return RegisterResponseData(
+            user=UserRead.model_validate(user),
+            account_status=AccountStatus.PENDING_ORG_APPROVAL,
+            approval_required=True,
+            message=str(ErrorMessage.ACCOUNT_PENDING_ORG_LOGIN),
+        )
+
+    def _register_organization_applicant(
+        self, payload: RegisterRequest, *, username: str, ip: str | None
+    ) -> RegisterResponseData:
+        assert payload.organization_code is not None
+        assert payload.organization_name is not None
+        if self._approvals is None:
+            raise RuntimeError("approval repository is required for organization registration")
+        normalized_code = normalize_code(payload.organization_code)
+        submitted_name = payload.organization_name.strip()
+        kind = payload.organization_kind or "school"
+
+        if self._organizations.get_by_code(normalized_code) is not None:
+            raise OrganizationCodeAlreadyExistsError(normalized_code)
+        if (
+            self._approvals.get_pending_organization_registration_by_code(normalized_code)
+            is not None
+        ):
+            raise OrganizationCodePendingError(normalized_code)
+
+        password_hash = hash_password(payload.password)
+        try:
+            user = self._repository.create_user(
+                username=username,
+                password_hash=password_hash,
+                email=payload.email,
+                phone=payload.phone,
+                account_status=AccountStatus.PENDING_SYSTEM_APPROVAL,
+                commit=False,
+            )
+            application = self._approvals.create_organization_registration(
+                applicant_user_id=user.id,
+                organization_name=submitted_name,
+                organization_code=normalized_code,
+                organization_kind=kind,
+            )
+            self._audit.record(
+                action=AuditAction.USER_REGISTER,
+                actor_user_id=user.id,
+                organization_id=None,
+                target_type="user",
+                target_id=user.id,
+                detail=json.dumps(
+                    {
+                        "identity": "organization",
+                        "organization_code": normalized_code,
+                        "status": AccountStatus.PENDING_SYSTEM_APPROVAL,
+                    },
+                    ensure_ascii=False,
+                ),
+                ip=ip,
+            )
+            self._audit.record(
+                action=AuditAction.ORG_REGISTRATION_CREATE,
+                actor_user_id=user.id,
+                organization_id=None,
+                target_type="org_registration",
+                target_id=application.id,
+                detail=json.dumps(
+                    {
+                        "organization_code": normalized_code,
+                        "organization_name": submitted_name,
+                        "organization_kind": kind,
+                    },
+                    ensure_ascii=False,
+                ),
+                ip=ip,
+            )
+            self._repository.commit()
+        except IntegrityError as error:
+            self._raise_conflict(error)
+        return RegisterResponseData(
+            user=UserRead.model_validate(user),
+            account_status=AccountStatus.PENDING_SYSTEM_APPROVAL,
+            approval_required=True,
+            message=str(ErrorMessage.ACCOUNT_PENDING_SYSTEM_LOGIN),
+        )
 
     def login(self, payload: LoginRequest, *, ip: str | None = None) -> TokenResponse:
-        """三种标识共用一个入口（`ADR-025` §2.1–§2.3）。"""
+        """三种标识共用一个入口（`ADR-025` §2.1–§2.3 + `ADR-035` 待审核拦截）。"""
         user = self._resolve_identifier(payload.identifier)
         if user is None or not verify_password(payload.password, user.password_hash):
             # 标识不存在与密码错误共用一句：两者对调用方是同一件事，
             # 而区分它们等于送出一个「这个账号存不存在」的探针。
             raise InvalidCredentialsError(payload.identifier)
+        if user.account_status == AccountStatus.PENDING_ORG_APPROVAL:
+            raise AccountPendingOrgApprovalError(user.username)
+        if user.account_status == AccountStatus.PENDING_SYSTEM_APPROVAL:
+            raise AccountPendingSystemApprovalError(user.username)
+        if user.account_status == AccountStatus.REJECTED:
+            raise AccountApplicationRejectedError(self._latest_rejection_note(user.id))
         self._audit.record(
             action=AuditAction.USER_LOGIN,
             actor_user_id=user.id,
@@ -189,6 +461,17 @@ class AuthService:
         # 登录本身没有别的业务写入，所以这一次提交只提交审计。
         self._repository.commit()
         return self._issue_token_pair(user.id)
+
+    def _latest_rejection_note(self, user_id: str) -> str | None:
+        if self._approvals is None:
+            return None
+        membership_app = self._approvals.get_latest_membership_application_for_user(user_id)
+        if membership_app is not None and membership_app.review_note:
+            return membership_app.review_note
+        org_app = self._approvals.get_latest_organization_registration_for_user(user_id)
+        if org_app is not None and org_app.review_note:
+            return org_app.review_note
+        return None
 
     def change_password(
         self,
@@ -254,8 +537,8 @@ class AuthService:
             raise InvalidTokenError("refresh token has expired")
 
         user = self._repository.get_by_id(str(payload["sub"]))
-        if user is None:
-            raise InvalidTokenError("token subject does not exist")
+        if user is None or user.account_status != AccountStatus.ACTIVE:
+            raise InvalidTokenError("token subject does not exist or is inactive")
         # 记录里的 user_id 必须与令牌主体一致：防止「A 的 token + B 的 sub」这类
         # 签名合法但语义错位的组合（正常流程下不可能，但校验成本为零）。
         if record.user_id != user.id:
@@ -290,7 +573,12 @@ class AuthService:
         """
         user = self._load_user(token)
         member = self._organizations.get_member(user.id)
-        role = UserRole(member.role) if member is not None else UserRole.STUDENT
+        if user.is_system_admin:
+            role = UserRole.SYSTEM_ADMIN
+        elif member is not None:
+            role = UserRole(member.role)
+        else:
+            role = UserRole.STUDENT
         organization = (
             self._organizations.get_by_id(member.organization_id) if member is not None else None
         )
@@ -301,6 +589,7 @@ class AuthService:
                 OrganizationBrief.model_validate(organization) if organization is not None else None
             ),
             permissions=permissions_for(role),
+            must_change_password=bool(user.must_change_password),
         )
 
     def _resolve_identifier(self, identifier: str) -> User | None:
@@ -338,8 +627,8 @@ class AuthService:
         except TokenError as error:
             raise InvalidTokenError(str(error)) from error
         user: User | None = self._repository.get_by_id(str(payload["sub"]))
-        if user is None:
-            raise InvalidTokenError("token subject does not exist")
+        if user is None or user.account_status != AccountStatus.ACTIVE:
+            raise InvalidTokenError("token subject does not exist or is inactive")
         return user
 
     def _organization_id_of(self, user_id: str) -> str | None:
