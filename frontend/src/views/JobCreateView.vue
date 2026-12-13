@@ -257,16 +257,6 @@ void loadForEdit()
       <div>
         <p class="eyebrow">岗位库</p>
         <h1>{{ isEdit ? '编辑岗位' : '录入岗位' }}</h1>
-        <p class="intro">
-          <template v-if="isEdit">
-            改动一条已保存的岗位。保存是显式动作：点下面的「保存修改」才生效，
-            离开本页不会自动保存，岗位状态（草稿 / 已发布）也不受本次保存影响。
-          </template>
-          <template v-else>
-            把招聘信息原文粘进来，可以用「AI 提取技能」从 JD 里取候选，再逐条删改。
-            保存后是「草稿」，只有你自己看得到；确认无误后可在详情页发布到广场。
-          </template>
-        </p>
       </div>
       <RouterLink
         class="text-link"
@@ -388,9 +378,9 @@ void loadForEdit()
           <span class="extract-hint">
             {{
               store.extracting
-                ? 'AI 正在读这份 JD，最长等 45 秒。这一步只是给建议，不会保存，也不会改动已经存下来的岗位。'
+                ? 'AI 正在提取技能，请稍候…'
                 /* ui-copy:allow C2 唯一豁免：这一步花的是他自己的凭据与用量 */
-                : '用的是你自己的 DeepSeek API Key；结果只填进下面的表单，你点「保存岗位」才会存下来。'
+                : '使用你的 DeepSeek API Key 提取，仅填入表单，保存后生效。'
             }}
           </span>
         </div>
@@ -511,7 +501,6 @@ void loadForEdit()
 .page-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
 .eyebrow { margin: 0 0 10px; color: var(--theme-rule); font-size: var(--text-sm); letter-spacing: .12em; }
 h1 { margin: 0; color: var(--ui-ink); font-size: var(--text-4xl); font-weight: 650; }
-.intro { margin: 8px 0 0; max-width: 62ch; color: var(--ui-ink-muted); font-size: var(--text-base); line-height: 1.6; }
 .text-link { flex: 0 0 auto; color: var(--theme-primary); font-size: var(--text-base); text-decoration: none; white-space: nowrap; }
 .text-link:hover { text-decoration: underline; }
 

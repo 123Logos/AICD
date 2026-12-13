@@ -58,13 +58,30 @@ class TeacherToolsRepository:
 
     # ------------------------------------------------------------------ 范围
 
-    def student_profile_ids(self, organization_id: str) -> list[str]:
-        """本组织学生（role='student'）的**未删除**档案 id。
+    def student_user_ids(self, organization_id: str) -> list[str]:
+        """本组织学生（`role='student'`）的去重用户 id。
 
-        教师 / 管理员本人也可能有档案，他们不算「学生」，不进聚合分母。
+        看板的「本组织学生总数」必须按学生本人（`organization_members.user_id`）统计，
+        而不能按 `student_profiles` 行数统计：同一学生可以有多份有效简历（多档案），
+        也可能刚加入组织还没有创建任何简历。教师 / 管理员不计入学生总数。
         """
         statement = (
-            select(StudentProfile.id)
+            select(OrganizationMember.user_id)
+            .where(
+                OrganizationMember.organization_id == organization_id,
+                OrganizationMember.role == "student",
+            )
+            .distinct()
+        )
+        return [str(user_id) for user_id in self._session.scalars(statement)]
+
+    def student_profile_owners(self, organization_id: str) -> dict[str, str]:
+        """本组织学生（`role='student'`）的**未删除**档案映射：`{profile_id: user_id}`。
+
+        用于把档案维度的标签 / 技能准确归并回学生维度，避免同一学生因多份档案被重复计数。
+        """
+        statement = (
+            select(StudentProfile.id, StudentProfile.user_id)
             .join(
                 OrganizationMember,
                 OrganizationMember.user_id == StudentProfile.user_id,
@@ -76,7 +93,17 @@ class TeacherToolsRepository:
             )
             .distinct()
         )
-        return list(self._session.scalars(statement))
+        return {
+            str(profile_id): str(user_id)
+            for profile_id, user_id in self._session.execute(statement).all()
+        }
+
+    def student_profile_ids(self, organization_id: str) -> list[str]:
+        """本组织学生（`role='student'`）的**未删除**档案 id。
+
+        教师 / 管理员本人也可能有档案，他们不算「学生」，不进聚合分母。
+        """
+        return list(self.student_profile_owners(organization_id))
 
     # ------------------------------------------------------------------ 看板
 

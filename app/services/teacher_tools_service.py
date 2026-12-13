@@ -175,17 +175,31 @@ class TeacherToolsService:
             ip=ip,
         )
 
-        profile_ids = self._repository.student_profile_ids(organization_id)
-        tag_rows = self._repository.tag_rows(profile_ids)
-        distribution = tag_distribution(tag_rows)
-        tagged_total = len({profile_id for _, _, profile_id in tag_rows})
+        student_ids = self._repository.student_user_ids(organization_id)
+        profile_owners = self._repository.student_profile_owners(organization_id)
+        profile_ids = list(profile_owners)
 
-        skills = self._repository.skills_by_profile(profile_ids)
+        raw_tag_rows = self._repository.tag_rows(profile_ids)
+        student_tag_rows = [
+            (tag, status, profile_owners[profile_id])
+            for tag, status, profile_id in raw_tag_rows
+            if profile_id in profile_owners
+        ]
+        distribution = tag_distribution(student_tag_rows)
+        tagged_total = len({user_id for _, _, user_id in student_tag_rows})
+
+        skills_by_profile = self._repository.skills_by_profile(profile_ids)
+        skills_by_student: dict[str, list[str]] = {user_id: [] for user_id in student_ids}
+        for profile_id, skill_names in skills_by_profile.items():
+            owner_id = profile_owners.get(profile_id)
+            if owner_id is not None and owner_id in skills_by_student:
+                skills_by_student[owner_id].extend(skill_names)
+
         overview: list[JobCoverageItem] = []
         for job in self._repository.published_jobs_with_skills(organization_id):
             required = [str(name) for name in job["required_skills"]]
             percents = [
-                coverage_percent(required, skills.get(profile_id, [])) for profile_id in profile_ids
+                coverage_percent(required, skills_by_student[user_id]) for user_id in student_ids
             ]
             buckets = empty_buckets()
             for percent in percents:
@@ -219,7 +233,7 @@ class TeacherToolsService:
         self._audit.commit()
         return DashboardRead(
             organization_id=organization_id,
-            student_total=len(profile_ids),
+            student_total=len(student_ids),
             tagged_student_total=tagged_total,
             tag_distribution=[TagDistributionItem(**row) for row in distribution],  # type: ignore[arg-type]
             match_overview=overview,

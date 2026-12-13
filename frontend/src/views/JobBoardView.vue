@@ -119,9 +119,6 @@ onMounted(load)
       <div>
         <p class="eyebrow">岗位库</p>
         <h1>岗位列表</h1>
-        <p class="intro">
-          由使用者手工录入的岗位与岗位要求。看到合适的岗位，可以在「录入岗位」里补充新的。
-        </p>
       </div>
       <div class="heading-actions">
         <RouterLink class="primary-link" :to="{ name: 'job-create' }">录入岗位</RouterLink>
@@ -255,7 +252,6 @@ onMounted(load)
 .board-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
 .eyebrow { margin: 0 0 10px; color: var(--theme-rule); font-size: var(--text-sm); letter-spacing: .12em; }
 h1 { margin: 0; color: var(--ui-ink); font-size: var(--text-4xl); font-weight: 650; }
-.intro { margin: 8px 0 0; max-width: 60ch; color: var(--ui-ink-muted); font-size: var(--text-base); line-height: 1.6; }
 .heading-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px 14px; }
 
 /* 主入口与两个文字链接的层级：录入是动作，回收站与返回是导航。 */
