@@ -231,10 +231,6 @@ onMounted(load)
     <div class="page-heading">
       <p class="eyebrow">能力测评</p>
       <h1>测评与画像</h1>
-      <p class="intro">
-        用几道小题测一下你写进简历的技能。结果会变成画像上的标签：标签说的是「测过、并且答对了」，
-        不是你给自己打的分。
-      </p>
     </div>
 
     <p v-if="error" class="feedback feedback--error" role="alert">{{ error }}</p>
@@ -376,7 +372,6 @@ onMounted(load)
 .page-heading { margin-bottom: 20px; }
 .eyebrow { margin: 0 0 10px; color: var(--theme-rule); font-size: var(--text-sm); letter-spacing: .12em; }
 h1 { margin: 0; color: var(--ui-ink); font-size: var(--text-4xl); font-weight: 650; }
-.intro { margin: 8px 0 0; max-width: 62ch; color: var(--ui-ink-muted); font-size: var(--text-base); line-height: 1.6; }
 
 .panel { display: grid; gap: 12px; margin-bottom: 16px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); padding: 16px 18px; background: var(--ui-surface); }
 .panel-title { margin: 0; color: var(--ui-ink); font-size: var(--text-lg); font-weight: 650; }

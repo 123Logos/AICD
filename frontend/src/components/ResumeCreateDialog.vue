@@ -92,10 +92,7 @@ async function submitCreate(): Promise<void> {
         aria-modal="true"
         aria-labelledby="create-profile-heading"
       >
-        <h2 id="create-profile-heading" class="modal-title">新建简历</h2>
-        <p class="modal-intro">
-          每份简历独立保存，可用于投不同岗位；生成简历时使用当前选中的这一份。
-        </p>
+        <h2 id="create-profile-heading" class="modal-title create-title">新建简历</h2>
 
         <label class="modal-field">
           <span>简历标题</span>
@@ -144,3 +141,9 @@ async function submitCreate(): Promise<void> {
     </div>
   </Teleport>
 </template>
+
+<style scoped>
+.create-title {
+  margin-bottom: 14px;
+}
+</style>

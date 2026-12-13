@@ -75,10 +75,6 @@ onMounted(load)
       <div>
         <p class="eyebrow">岗位库</p>
         <h1>岗位回收站</h1>
-        <p class="intro">
-          这里只有你删除的<strong>岗位</strong>。简历的回收站在别处，两者不混在一起。
-          恢复后岗位回到列表，状态（草稿 / 已发布）保持删除前的样子。
-        </p>
       </div>
       <RouterLink class="back-link" :to="{ name: 'job-board' }">返回岗位列表</RouterLink>
     </div>
@@ -139,8 +135,6 @@ onMounted(load)
 .trash-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
 .eyebrow { margin: 0 0 10px; color: var(--theme-rule); font-size: var(--text-sm); letter-spacing: .12em; }
 h1 { margin: 0; color: var(--ui-ink); font-size: var(--text-4xl); font-weight: 650; }
-.intro { margin: 8px 0 0; max-width: 62ch; color: var(--ui-ink-muted); font-size: var(--text-base); line-height: 1.6; }
-.intro strong { color: var(--ui-ink); }
 .back-link { flex: 0 0 auto; color: var(--theme-primary); font-size: var(--text-base); text-decoration: none; white-space: nowrap; }
 .back-link:hover { text-decoration: underline; }
 .feedback { margin: 0 0 12px; font-size: var(--text-base); line-height: 1.5; }

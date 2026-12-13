@@ -620,6 +620,92 @@ def test_match_overview_is_skill_coverage_not_ai_score(client: TestClient) -> No
     assert "score" not in item and "match_score" not in item
 
 
+def test_dashboard_counts_distinct_students_across_multiple_profiles(client: TestClient) -> None:
+    """多份简历 / 零简历 / 非学生成员 / 其他组织都不会把「组织学生总数」算重或算漏。
+
+    回归场景：某组织实际 3 名学生（学生 1 有 2 份有效简历 + 1 份回收站简历，学生 2 有 3 份有效简历，
+    学生 3 尚未创建简历），旧实现直接数 `student_profiles` 行数会把 3 名学生误报为 5 名。
+    """
+    teacher_a, org_a = _school(client, "b10cnt_a")
+    _profile(client, teacher_a, name="本校教师", skills=["Python", "SQL"])
+    admin_a, _ = _user(
+        client, f"b10_admin_a_{uuid4().hex[:6]}", organization_id=org_a, role="school_admin"
+    )
+    _profile(client, admin_a, name="本校管理员", skills=["Python", "SQL"])
+
+    # 学生 1：2 份有效简历 + 1 份回收站简历，两份有效简历都带 Python verified 标签。
+    student_1, _ = _user(
+        client, f"b10_cnt_s1_{uuid4().hex[:6]}", organization_id=org_a, role="student"
+    )
+    s1_p1 = _profile(client, student_1, name="学生一", skills=["Python"])
+    s1_r1 = _generate(client, student_1, s1_p1, "后端简历")
+    s1_p2 = _new_profile(client, student_1, "运维简历")
+    _profile_at(client, student_1, s1_p2, name="学生一", skills=["Docker"])
+    s1_r2 = _generate(client, student_1, s1_p2, "运维简历")
+    s1_deleted = _new_profile(client, student_1, "已删简历")
+    _profile_at(client, student_1, s1_deleted, name="学生一", skills=["SQL"])
+    assert client.delete(f"{API}/profiles/{s1_deleted}", headers=student_1).status_code == 200
+
+    # 学生 2：3 份有效简历，技能分散在两份简历里（合并后覆盖 Python + SQL = 100%）。
+    student_2, _ = _user(
+        client, f"b10_cnt_s2_{uuid4().hex[:6]}", organization_id=org_a, role="student"
+    )
+    s2_p1 = _profile(client, student_2, name="学生二", skills=["Python"])
+    s2_r1 = _generate(client, student_2, s2_p1, "投研发")
+    s2_p2 = _new_profile(client, student_2, "投数据")
+    _profile_at(client, student_2, s2_p2, name="学生二", skills=["SQL"])
+    s2_r2 = _generate(client, student_2, s2_p2, "投数据")
+    s2_p3 = _new_profile(client, student_2, "投算法")
+    _profile_at(client, student_2, s2_p3, name="学生二", skills=["Go"])
+
+    # 学生 3：已加入组织但尚未创建任何简历档案。
+    _user(client, f"b10_cnt_s3_{uuid4().hex[:6]}", organization_id=org_a, role="student")
+
+    _add_tags(
+        [s1_p1, s1_p2, s2_p1],
+        [("Python", "verified", 0), ("Python", "verified", 1), ("SQL", "pending", 2)],
+    )
+    _published_job(client, teacher_a, org_a, ["Python", "SQL"])
+
+    # 另一组织 B：2 名学生、共 4 份有效档案，验证两组织互不串数且各自按学生去重。
+    teacher_b, org_b = _school(client, "b10cnt_b")
+    for idx in range(2):
+        student_b, _ = _user(
+            client, f"b10_cnt_b{idx}_{uuid4().hex[:6]}", organization_id=org_b, role="student"
+        )
+        _profile(client, student_b, name=f"外校学生{idx}", skills=["Python"])
+        extra = _new_profile(client, student_b, "第二份")
+        _profile_at(client, student_b, extra, name=f"外校学生{idx}", skills=["SQL"])
+
+    resp_a = client.get(DASHBOARD_URL, headers=teacher_a)
+    assert resp_a.status_code == 200, resp_a.text
+    data_a = resp_a.json()["data"]
+    assert data_a["student_total"] == 3
+    assert data_a["tagged_student_total"] == 2
+    assert {
+        (item["tag"], item["status"]): item["student_count"] for item in data_a["tag_distribution"]
+    } == {("Python", "verified"): 1, ("SQL", "pending"): 1}
+    assert len(data_a["match_overview"]) == 1
+    job_a = data_a["match_overview"][0]
+    assert job_a["student_count"] == 3
+    assert job_a["buckets"] == {"below_half": 1, "half_to_eighty": 1, "eighty_plus": 1}
+    assert job_a["avg_coverage"] == 50
+
+    # 导出清单仍保留每份有效简历的最新版本，不受学生去重影响。
+    resumes_resp = client.get(RESUMES_URL, headers=teacher_a)
+    assert resumes_resp.status_code == 200, resumes_resp.text
+    assert {item["resume_id"] for item in resumes_resp.json()["data"]["items"]} == {
+        s1_r1,
+        s1_r2,
+        s2_r1,
+        s2_r2,
+    }
+
+    resp_b = client.get(DASHBOARD_URL, headers=teacher_b)
+    assert resp_b.status_code == 200, resp_b.text
+    assert resp_b.json()["data"]["student_total"] == 2
+
+
 # --------------------------------------------------------------------------- #
 # 3. B10b 批量下载 / 导出 / 审计
 # --------------------------------------------------------------------------- #

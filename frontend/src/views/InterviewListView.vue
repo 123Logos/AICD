@@ -80,9 +80,6 @@ onMounted(load)
       <div>
         <p class="eyebrow">模拟面试</p>
         <h1>面试练习</h1>
-        <p class="intro">
-          和面试官一对一地练。先做个自我介绍，再根据你的回答继续追问，结束后可以回看整段对话。
-        </p>
       </div>
     </div>
 
@@ -147,7 +144,6 @@ onMounted(load)
 .page-heading { margin-bottom: 20px; }
 .eyebrow { margin: 0 0 10px; color: var(--theme-rule); font-size: var(--text-sm); letter-spacing: .12em; }
 h1 { margin: 0; color: var(--ui-ink); font-size: var(--text-4xl); font-weight: 650; }
-.intro { margin: 8px 0 0; max-width: 60ch; color: var(--ui-ink-muted); font-size: var(--text-base); line-height: 1.6; }
 
 .start-panel { display: grid; gap: 12px; margin-bottom: 20px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); padding: 16px 18px; background: var(--ui-surface); }
 .field-label { color: var(--ui-ink-faint); font-size: var(--text-xs); letter-spacing: .04em; }

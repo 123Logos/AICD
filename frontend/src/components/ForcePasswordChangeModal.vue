@@ -9,6 +9,7 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { authApi, isApiError } from '@/api'
+import PasswordInput from '@/components/PasswordInput.vue'
 import { useAuthStore } from '@/stores/auth'
 
 const PASSWORD_MIN = 8
@@ -79,36 +80,34 @@ async function handleSignOut(): Promise<void> {
           aria-labelledby="force-password-heading"
         >
           <h2 id="force-password-heading" class="modal-title">请修改初始密码</h2>
-          <p class="modal-intro">
-            为保障账号安全，首次登录后请先修改初始密码。修改完成后请使用新密码重新登录。
-          </p>
+          <p class="modal-intro">首次登录请先修改初始密码，修改后需重新登录。</p>
 
           <form class="password-form" @submit.prevent="submit">
             <label class="modal-field">
               <span>当前密码</span>
-              <input
+              <PasswordInput
                 v-model="currentPassword"
-                type="password"
                 autocomplete="current-password"
                 placeholder="请输入初始密码"
+                :disabled="submitting"
               />
             </label>
             <label class="modal-field">
               <span>新密码</span>
-              <input
+              <PasswordInput
                 v-model="newPassword"
-                type="password"
                 autocomplete="new-password"
                 placeholder="至少 8 位，且与当前密码不同"
+                :disabled="submitting"
               />
             </label>
             <label class="modal-field">
               <span>确认新密码</span>
-              <input
+              <PasswordInput
                 v-model="confirmPassword"
-                type="password"
                 autocomplete="new-password"
                 placeholder="再次输入新密码"
+                :disabled="submitting"
               />
             </label>
 

@@ -104,9 +104,7 @@ onMounted(load)
       <div>
         <p class="eyebrow">简历管理</p>
         <h1>回收站</h1>
-        <p class="intro">
-          删除的简历会在这里保留 30 天，期间可以随时恢复；超过 30 天会自动清理。
-        </p>
+        <p class="intro">已删除的简历保留 30 天，逾期自动清理。</p>
       </div>
       <RouterLink class="back-link" :to="{ name: 'resume-editor' }">返回编辑器</RouterLink>
     </div>
@@ -124,9 +122,7 @@ onMounted(load)
     <p v-if="actionNotice" class="feedback feedback--ok" role="status">{{ actionNotice }}</p>
 
     <section v-if="!loadError && !store.trashLoading" class="trash-panel">
-      <p v-if="!items.length" class="empty">
-        回收站是空的。被删除的简历会出现在这里。
-      </p>
+      <p v-if="!items.length" class="empty">回收站是空的。</p>
 
       <ul v-else class="trash-list">
         <li v-for="item in items" :key="item.id" class="trash-row">

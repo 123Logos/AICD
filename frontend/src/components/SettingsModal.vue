@@ -118,11 +118,7 @@ function onKeydown(event: KeyboardEvent): void {
 
           <div v-if="activeTab === 'ai'" class="settings-body" role="tabpanel">
             <p class="modal-intro">
-              <!-- ui-copy:allow 老板 2026-11-09 定的 C2 唯一豁免：用户必须亲手去 DeepSeek 拿这把凭据，
-                   界面里的原词（DeepSeek API Key）可以出现；删掉它他反而认不出要粘什么。 -->
-              「AI 润色」用的是你自己申请的 DeepSeek API Key；「生成简历」是纯模板，不需要这把 Key。
-              润色失败只会提示你重试，不会改动表单。
-              Key 只留在这个标签页里：关掉标签页就没了，不会存进你的账号，也不会被记录或转发。
+              仅保存在当前标签页，关闭即清除，不会存进账号或被记录。
             </p>
 
             <p class="ai-settings-status">{{ statusText }}</p>
@@ -153,7 +149,7 @@ function onKeydown(event: KeyboardEvent): void {
 
           <!-- 预留位置：不放禁用控件（守则 L5），只说清这里以后会有别的设置。 -->
           <div v-else class="settings-body" role="tabpanel">
-            <p class="modal-intro">其他设置会陆续放进来。</p>
+            <p class="modal-intro">暂无其他设置。</p>
           </div>
 
           <div class="modal-actions modal-actions--footer">

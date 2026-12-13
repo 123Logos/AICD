@@ -371,7 +371,6 @@ onMounted(load)
     <div class="page-heading">
       <p class="eyebrow">组织管理</p>
       <h1>组织与成员</h1>
-      <p class="intro">看你所在的组织、里面有谁，以及谁在什么时候改过什么。</p>
     </div>
 
     <p v-if="errorMessage" class="notice notice--error" role="alert">{{ errorMessage }}</p>
@@ -619,9 +618,7 @@ onMounted(load)
 
     <div v-if="!loading && hasNoOrganization && !isSystemAdmin" class="empty-state">
       <p class="empty-title">你的账号还没有加入任何组织</p>
-      <p class="empty-body">
-        向学校管理员索取邀请码，填在下面即可加入；加入后这一页会显示成员与操作记录。
-      </p>
+      <p class="empty-body">填写学校管理员提供的邀请码即可加入组织。</p>
       <form class="redeem-form" @submit.prevent="handleRedeem">
         <label class="field">
           <span>邀请码</span>
@@ -656,7 +653,6 @@ onMounted(load)
 .page-heading { margin-bottom: var(--space-4); }
 .eyebrow { margin: 0 0 10px; color: var(--theme-rule); font-size: var(--text-sm); letter-spacing: .12em; }
 h1 { margin: 0; color: var(--ui-ink); font-size: var(--text-4xl); font-weight: 650; }
-.intro { margin: 8px 0 0; max-width: 62ch; color: var(--ui-ink-muted); font-size: var(--text-base); line-height: 1.6; }
 .card {
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius);

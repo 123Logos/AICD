@@ -530,7 +530,7 @@ onBeforeUnmount(() => {
       -->
       <section class="detail-block match-block" data-testid="match-block">
         <h2 class="block-title">我和这个岗位的匹配度</h2>
-        <p class="block-hint">这一步会用到你自己的 AI 用量，所以只在你点下面这个按钮时才发生。</p>
+        <p class="block-hint">点击后将使用你的 AI 密钥进行匹配。</p>
         <button
           class="row-button row-button--primary"
           type="button"

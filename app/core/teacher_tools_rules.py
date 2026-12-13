@@ -66,18 +66,17 @@ def empty_buckets() -> dict[str, int]:
 
 
 def tag_distribution(rows: Sequence[tuple[str, str, str]]) -> list[dict[str, object]]:
-    """标签分布：`(tag, status, student_profile_id)` → 按 `(tag, status)` 数**学生**。
+    """标签分布：`(tag, status, student_key)` → 按 `(tag, status)` 数**学生**。
 
-    用集合去重而不是 `len(rows)`：B9 的 `UNIQUE(student_profile_id, tag)` 今天保证
-    一名学生一条标签，但将 `source` 扩到「项目 / 教师证据」时，同一个学生可能有多行，
-    `COUNT(*)` 会把他算重——那时这条断言不会红，看板上的人数是静默错的。
+    用集合去重而不是 `len(rows)`：服务层传入 `user_id` 作为去重键，同一学生有多份档案
+    或多种证据来源时也不会被重复计数。
     """
     grouped: dict[tuple[str, str], set[str]] = {}
-    for tag, status, profile_id in rows:
-        grouped.setdefault((tag, status), set()).add(profile_id)
+    for tag, status, student_key in rows:
+        grouped.setdefault((tag, status), set()).add(student_key)
     return [
-        {"tag": tag, "status": status, "student_count": len(profile_ids)}
-        for (tag, status), profile_ids in sorted(grouped.items())
+        {"tag": tag, "status": status, "student_count": len(student_keys)}
+        for (tag, status), student_keys in sorted(grouped.items())
     ]
 
 

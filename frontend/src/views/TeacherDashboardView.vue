@@ -168,10 +168,6 @@ onMounted(load)
     <div class="page-heading">
       <p class="eyebrow">教师端</p>
       <h1>学情看板</h1>
-      <p class="intro">
-        看的是整个班的技能分布与岗位要求覆盖情况，不是某一位同学的分数。
-        标签来自标准化测评，覆盖率只数纸面上写没写这个技能。
-      </p>
     </div>
 
     <p v-if="error" class="feedback feedback--error" role="alert">{{ error }}</p>
@@ -226,9 +222,6 @@ onMounted(load)
 
       <section class="panel" aria-label="简历导出">
         <h2 class="panel-title">简历导出</h2>
-        <p class="feedback">
-          勾选后打包下载；单份导出会生成 PDF，分页与预览里的纸面一致。
-        </p>
         <p v-if="!resumes.length" class="feedback">本组织暂时没有可导出的简历版本。</p>
         <template v-else>
           <div class="filter-row">
@@ -275,7 +268,6 @@ onMounted(load)
 .page-heading { margin-bottom: 20px; }
 .eyebrow { margin: 0 0 10px; color: var(--theme-rule); font-size: var(--text-sm); letter-spacing: .12em; }
 h1 { margin: 0; color: var(--ui-ink); font-size: var(--text-4xl); font-weight: 650; }
-.intro { margin: 8px 0 0; max-width: 62ch; color: var(--ui-ink-muted); font-size: var(--text-base); line-height: 1.6; }
 
 .panel { display: grid; gap: 12px; margin-bottom: 16px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); padding: 16px 18px; background: var(--ui-surface); }
 .panel-title { margin: 0; color: var(--ui-ink); font-size: var(--text-lg); font-weight: 650; }
